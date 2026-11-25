@@ -1,0 +1,353 @@
+// Post-Quantum Cryptography & EIP-8141 Frame Transaction Effect Services and Signer Layers.
+
+import { CodecError, InvalidConfigError, TransportError } from "../errors.vibe"
+import { Signer } from "../services/signer.vibe"
+import { Transport } from "../services/transport.vibe"
+import type { Address, Hash32, Hex, TransactionRequest } from "../types.vibe"
+import {
+  type BuiltFrameTransaction,
+  bytesToHex,
+  type Eip8288Claim,
+  type FrameCall,
+  type FrameMode,
+  type FrameTransactionInput,
+  hexToBytes,
+  type LeanSphincsPreset,
+  type MlDsaLevel,
+  type MlKemEncapsulation,
+  type MlKemLevel,
+  pqBuildFrameTransaction,
+  pqEip191MessageHash,
+  pqLeanSphincsDeriveAddress,
+  pqLeanSphincsKeygen,
+  pqLeanSphincsSign,
+  pqLeanSphincsVerify,
+  pqMlDsaDeriveAddress,
+  pqMlDsaGetPublicKey,
+  pqMlDsaKeygen,
+  pqMlDsaSign,
+  pqMlDsaVerify,
+  pqMlKemDecapsulate,
+  pqMlKemEncapsulate,
+  pqMlKemKeygen,
+  pqParseQuantity,
+  pqSignFrameTransactionRequest,
+  type PqKeypair,
+} from "./native-pq.ts"
+
+export type {
+  BuiltFrameTransaction,
+  Eip8288Claim,
+  FrameCall,
+  FrameMode,
+  FrameTransactionInput,
+  LeanSphincsPreset,
+  MlDsaLevel,
+  MlKemEncapsulation,
+  MlKemLevel,
+  PqKeypair,
+}
+
+export service PostQuantumCrypto {
+  static readonly key = "@tevm/effect/PostQuantumCrypto"
+  readonly mlDsaKeygen: (level: MlDsaLevel, seed?: Uint8Array) => PqKeypair!CodecError
+  readonly mlDsaSign: (
+    level: MlDsaLevel,
+    message: Uint8Array,
+    secretKey: Uint8Array,
+    context?: Uint8Array,
+  ) => Uint8Array!CodecError
+  readonly mlDsaVerify: (
+    level: MlDsaLevel,
+    signature: Uint8Array,
+    message: Uint8Array,
+    publicKey: Uint8Array,
+    context?: Uint8Array,
+  ) => boolean!CodecError
+  readonly mlDsaDeriveAddress: (level: MlDsaLevel, publicKey: Uint8Array) => Address!CodecError
+  readonly mlKemKeygen: (level: MlKemLevel, seed?: Uint8Array) => PqKeypair!CodecError
+  readonly mlKemEncapsulate: (
+    level: MlKemLevel,
+    publicKey: Uint8Array,
+    seed?: Uint8Array,
+  ) => MlKemEncapsulation!CodecError
+  readonly mlKemDecapsulate: (
+    level: MlKemLevel,
+    cipherText: Uint8Array,
+    secretKey: Uint8Array,
+  ) => Uint8Array!CodecError
+  readonly leanSphincsKeygen: (seed: Uint8Array, preset?: LeanSphincsPreset) => PqKeypair!CodecError
+  readonly leanSphincsSign: (
+    message: Uint8Array,
+    secretKey: Uint8Array,
+    preset?: LeanSphincsPreset,
+  ) => Uint8Array!CodecError
+  readonly leanSphincsVerify: (
+    signature: Uint8Array,
+    message: Uint8Array,
+    publicKey: Uint8Array,
+    preset?: LeanSphincsPreset,
+  ) => boolean!CodecError
+  readonly leanSphincsDeriveAddress: (publicKey: Uint8Array) => Address!CodecError
+  readonly buildFrameTransaction: (input: FrameTransactionInput) => BuiltFrameTransaction!CodecError
+}
+
+function toCodecError(operation: string, cause: unknown): CodecError {
+  return new CodecError({
+    operation,
+    message: cause instanceof Error ? cause.message : String(cause),
+    cause,
+  })
+}
+
+export const PostQuantumCryptoLive = Layer.succeed(PostQuantumCrypto, {
+  effect mlDsaKeygen(level: MlDsaLevel, seed?: Uint8Array) {
+    return try Effect.try({
+      try: () => pqMlDsaKeygen(level, seed),
+      catch: (cause) => toCodecError("pq.mlDsaKeygen", cause),
+    })
+  },
+  effect mlDsaSign(level: MlDsaLevel, message: Uint8Array, secretKey: Uint8Array, context?: Uint8Array) {
+    return try Effect.try({
+      try: () => pqMlDsaSign(level, message, secretKey, context),
+      catch: (cause) => toCodecError("pq.mlDsaSign", cause),
+    })
+  },
+  effect mlDsaVerify(
+    level: MlDsaLevel,
+    signature: Uint8Array,
+    message: Uint8Array,
+    publicKey: Uint8Array,
+    context?: Uint8Array,
+  ) {
+    return try Effect.try({
+      try: () => pqMlDsaVerify(level, signature, message, publicKey, context),
+      catch: (cause) => toCodecError("pq.mlDsaVerify", cause),
+    })
+  },
+  effect mlDsaDeriveAddress(level: MlDsaLevel, publicKey: Uint8Array) {
+    return try Effect.try({
+      try: () => pqMlDsaDeriveAddress(level, publicKey),
+      catch: (cause) => toCodecError("pq.mlDsaDeriveAddress", cause),
+    })
+  },
+  effect mlKemKeygen(level: MlKemLevel, seed?: Uint8Array) {
+    return try Effect.try({
+      try: () => pqMlKemKeygen(level, seed),
+      catch: (cause) => toCodecError("pq.mlKemKeygen", cause),
+    })
+  },
+  effect mlKemEncapsulate(level: MlKemLevel, publicKey: Uint8Array, seed?: Uint8Array) {
+    return try Effect.try({
+      try: () => pqMlKemEncapsulate(level, publicKey, seed),
+      catch: (cause) => toCodecError("pq.mlKemEncapsulate", cause),
+    })
+  },
+  effect mlKemDecapsulate(level: MlKemLevel, cipherText: Uint8Array, secretKey: Uint8Array) {
+    return try Effect.try({
+      try: () => pqMlKemDecapsulate(level, cipherText, secretKey),
+      catch: (cause) => toCodecError("pq.mlKemDecapsulate", cause),
+    })
+  },
+  effect leanSphincsKeygen(seed: Uint8Array, preset: LeanSphincsPreset = "128f") {
+    return try Effect.try({
+      try: () => pqLeanSphincsKeygen(seed, preset),
+      catch: (cause) => toCodecError("pq.leanSphincsKeygen", cause),
+    })
+  },
+  effect leanSphincsSign(message: Uint8Array, secretKey: Uint8Array, preset: LeanSphincsPreset = "128f") {
+    return try Effect.try({
+      try: () => pqLeanSphincsSign(message, secretKey, preset),
+      catch: (cause) => toCodecError("pq.leanSphincsSign", cause),
+    })
+  },
+  effect leanSphincsVerify(
+    signature: Uint8Array,
+    message: Uint8Array,
+    publicKey: Uint8Array,
+    preset: LeanSphincsPreset = "128f",
+  ) {
+    return try Effect.try({
+      try: () => pqLeanSphincsVerify(signature, message, publicKey, preset),
+      catch: (cause) => toCodecError("pq.leanSphincsVerify", cause),
+    })
+  },
+  effect leanSphincsDeriveAddress(publicKey: Uint8Array) {
+    return try Effect.try({
+      try: () => pqLeanSphincsDeriveAddress(publicKey),
+      catch: (cause) => toCodecError("pq.leanSphincsDeriveAddress", cause),
+    })
+  },
+  effect buildFrameTransaction(input: FrameTransactionInput) {
+    return try Effect.try({
+      try: () => pqBuildFrameTransaction(input),
+      catch: (cause) => toCodecError("pq.buildFrameTransaction", cause),
+    })
+  },
+})
+
+/** Local FIPS-204 ML-DSA `Signer` Layer deriving a Keccak-256 Ethereum address from the public key. */
+export function SignerMlDsa(level: MlDsaLevel, secretKey: Uint8Array) {
+  return Layer.effect(
+    Signer,
+    effect {
+      const transport = try Transport
+      const address = try Effect.try({
+        try: () => {
+          const pk = pqMlDsaGetPublicKey(level, secretKey)
+          return pqMlDsaDeriveAddress(level, pk)
+        },
+        catch: (cause) =>
+          new InvalidConfigError({
+            field: "secretKey",
+            value: "[redacted]",
+            reason: cause instanceof Error ? cause.message : `Invalid ML-DSA-${level} secret key`,
+          }),
+      })
+      effect function signLocalFrameTx(tx: TransactionRequest) {
+        const chainIdHex = tx.chainId !== undefined ? undefined : try transport.request<Hex>("eth_chainId", [])
+        const nonceHex = tx.nonce !== undefined
+          ? undefined
+          : try transport.request<Hex>("eth_getTransactionCount", [address, "pending"])
+        return try Effect.try({
+          try: () => {
+            const chainId = tx.chainId !== undefined ? pqParseQuantity(tx.chainId, 1n) : pqParseQuantity(chainIdHex, 1n)
+            const nonce = tx.nonce !== undefined ? pqParseQuantity(tx.nonce, 0n) : pqParseQuantity(nonceHex, 0n)
+            const maxFeePerGas = pqParseQuantity(tx.maxFeePerGas ?? tx.gasPrice, 1_000_000_000n)
+            const maxPriorityFeePerGas = pqParseQuantity(tx.maxPriorityFeePerGas, 0n)
+            const execGasLimit = pqParseQuantity(tx.gas, 100_000n)
+            const target = (tx.to ?? address) as Address
+            const calldata = tx.data ? hexToBytes(tx.data) : tx.input ? hexToBytes(tx.input) : new Uint8Array(0)
+            return pqSignFrameTransactionRequest(
+              address,
+              target,
+              chainId,
+              nonce,
+              maxPriorityFeePerGas,
+              maxFeePerGas,
+              execGasLimit,
+              calldata,
+              500_000n,
+              (digest) => pqMlDsaSign(level, digest, secretKey),
+            )
+          },
+          catch: (cause) =>
+            new TransportError({
+              transport: `mldsa-${level}-signer`,
+              method: "eth_signTransaction",
+              message: cause instanceof Error ? cause.message : "ML-DSA FrameTransaction signing failed",
+              cause,
+            }),
+        })
+      }
+      return {
+        address,
+        effect signMessage(data: Hex) {
+          return try Effect.try({
+            try: () => bytesToHex(pqMlDsaSign(level, pqEip191MessageHash(hexToBytes(data)), secretKey)),
+            catch: (cause) =>
+              new TransportError({
+                transport: `mldsa-${level}-signer`,
+                method: "eth_sign",
+                message: cause instanceof Error ? cause.message : "ML-DSA signing failed",
+                cause,
+              }),
+          })
+        },
+        effect signTransaction(tx: TransactionRequest) {
+          return try signLocalFrameTx(tx)
+        },
+        effect sendTransaction(tx: TransactionRequest) {
+          const rawTx = try signLocalFrameTx(tx)
+          return try transport.request<Hash32>("eth_sendRawTransaction", [rawTx])
+        },
+      }
+    },
+  )
+}
+
+/** Local Keccak-256 `LeanSphincs` `Signer` Layer producing stateless hash-based signatures for EIP-8141. */
+export function SignerLeanSphincs(seed: Uint8Array, preset: LeanSphincsPreset = "128f") {
+  return Layer.effect(
+    Signer,
+    effect {
+      const transport = try Transport
+      const keypair = try Effect.try({
+        try: () => pqLeanSphincsKeygen(seed, preset),
+        catch: (cause) =>
+          new InvalidConfigError({
+            field: "seed",
+            value: "[redacted]",
+            reason: cause instanceof Error ? cause.message : "Invalid LeanSphincs 48-byte seed",
+          }),
+      })
+      const address = try Effect.try({
+        try: () => pqLeanSphincsDeriveAddress(keypair.publicKey),
+        catch: (cause) =>
+          new InvalidConfigError({
+            field: "seed",
+            value: "[redacted]",
+            reason: cause instanceof Error ? cause.message : "Invalid LeanSphincs public key",
+          }),
+      })
+      effect function signLocalFrameTx(tx: TransactionRequest) {
+        const chainIdHex = tx.chainId !== undefined ? undefined : try transport.request<Hex>("eth_chainId", [])
+        const nonceHex = tx.nonce !== undefined
+          ? undefined
+          : try transport.request<Hex>("eth_getTransactionCount", [address, "pending"])
+        return try Effect.try({
+          try: () => {
+            const chainId = tx.chainId !== undefined ? pqParseQuantity(tx.chainId, 1n) : pqParseQuantity(chainIdHex, 1n)
+            const nonce = tx.nonce !== undefined ? pqParseQuantity(tx.nonce, 0n) : pqParseQuantity(nonceHex, 0n)
+            const maxFeePerGas = pqParseQuantity(tx.maxFeePerGas ?? tx.gasPrice, 1_000_000_000n)
+            const maxPriorityFeePerGas = pqParseQuantity(tx.maxPriorityFeePerGas, 0n)
+            const execGasLimit = pqParseQuantity(tx.gas, 100_000n)
+            const target = (tx.to ?? address) as Address
+            const calldata = tx.data ? hexToBytes(tx.data) : tx.input ? hexToBytes(tx.input) : new Uint8Array(0)
+            return pqSignFrameTransactionRequest(
+              address,
+              target,
+              chainId,
+              nonce,
+              maxPriorityFeePerGas,
+              maxFeePerGas,
+              execGasLimit,
+              calldata,
+              500_000n,
+              (digest) => pqLeanSphincsSign(digest, keypair.secretKey, preset),
+            )
+          },
+          catch: (cause) =>
+            new TransportError({
+              transport: `lean-sphincs-${preset}-signer`,
+              method: "eth_signTransaction",
+              message: cause instanceof Error ? cause.message : "LeanSphincs FrameTransaction signing failed",
+              cause,
+            }),
+        })
+      }
+      return {
+        address,
+        effect signMessage(data: Hex) {
+          return try Effect.try({
+            try: () => bytesToHex(pqLeanSphincsSign(pqEip191MessageHash(hexToBytes(data)), keypair.secretKey, preset)),
+            catch: (cause) =>
+              new TransportError({
+                transport: `lean-sphincs-${preset}-signer`,
+                method: "eth_sign",
+                message: cause instanceof Error ? cause.message : "LeanSphincs signing failed",
+                cause,
+              }),
+          })
+        },
+        effect signTransaction(tx: TransactionRequest) {
+          return try signLocalFrameTx(tx)
+        },
+        effect sendTransaction(tx: TransactionRequest) {
+          const rawTx = try signLocalFrameTx(tx)
+          return try transport.request<Hash32>("eth_sendRawTransaction", [rawTx])
+        },
+      }
+    },
+  )
+}

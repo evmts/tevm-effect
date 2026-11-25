@@ -1,0 +1,199 @@
+import { assert, describe, it } from "@effect/vitest"
+import {
+  BASE_MAINNET_REPLAY,
+  forkSimulate,
+  forkTraceTransaction,
+  ReplayMeterLive,
+  ReplayRpcLayer,
+  replayRulesAt,
+  wasmCallEngine,
+  WasmSource,
+} from "./index.vibe"
+
+module wasmFixture {
+  import { readFileSync } from "node:fs"
+  import { dirname, resolve } from "node:path"
+  import { fileURLToPath } from "node:url"
+
+  /** @throws {never} */
+  export function loadCallWasmBytes(metaUrl: string): Uint8Array {
+    const here = dirname(fileURLToPath(metaUrl))
+    return new Uint8Array(readFileSync(resolve(here, "..", "..", "wasm", "zevm-call.wasm")))
+  }
+}
+
+import { loadCallWasmBytes } from wasmFixture
+
+error UnexpectedRpcMethod {
+  method: string
+}
+
+const wasmBytes = loadCallWasmBytes(import.meta.url)
+
+const CALLER = "0x0000000000000000000000000000000000000001"
+const CONTRACT = "0x4200000000000000000000000000000000000006"
+// PUSH1 0x2a PUSH1 0x00 MSTORE PUSH1 0x20 PUSH1 0x00 RETURN (returns uint256(42))
+const RETURN_42_CODE = "0x602a60005260206000f3"
+// PUSH1 0x00 SLOAD PUSH1 0x00 MSTORE PUSH1 0x20 PUSH1 0x00 RETURN (reads slot 0 and returns it)
+const SLOAD_0_CODE = "0x60005460005260206000f3"
+
+describe("@tevm/effect/replay (WASM Async Fork Replay Engine)", () => {
+  it.effect("resolves Base OP Stack fork schedule accurately", effect () => {
+    const preFjord = replayRulesAt(BASE_MAINNET_REPLAY, 1710374401n)
+    const beryl = replayRulesAt(BASE_MAINNET_REPLAY, 1782410400n)
+    const denim = replayRulesAt(BASE_MAINNET_REPLAY, 1793901600n)
+    try Effect.try(() => {
+      assert.strictEqual(preFjord.opFork, "ecotone")
+      assert.strictEqual(preFjord.evmFork, "cancun")
+      assert.strictEqual(preFjord.p256Verify, false)
+      assert.strictEqual(beryl.opFork, "beryl")
+      assert.strictEqual(beryl.evmFork, "osaka")
+      assert.strictEqual(beryl.b20Version, 1)
+      assert.strictEqual(denim.opFork, "denim")
+      assert.strictEqual(denim.b20Version, 3)
+    })
+  })
+
+  it.effect("forkSimulate hydrates missing accounts and storage lazily over RPC and produces callTracer frames", effect () => {
+    const mockRpc = ReplayRpcLayer({
+      effect request<T = unknown>(method: string, params?: ReadonlyArray<unknown>): T!unknown {
+        if (method === "eth_chainId") return "0x2105" as T
+        if (method === "eth_getBlockByNumber") {
+          return {
+            number: "0x100",
+            hash: "0x" + "11".repeat(32),
+            timestamp: "0x6af4955b",
+            gasLimit: "0x1c9c380",
+            miner: "0x4200000000000000000000000000000000000011",
+            mixHash: "0x" + "22".repeat(32),
+            baseFeePerGas: "0x100",
+            transactions: [],
+          } as T
+        }
+        if (method === "eth_getBalance") return "0xde0b6b3a7640000" as T
+        if (method === "eth_getTransactionCount") return "0x1" as T
+        if (method === "eth_getCode") {
+          const addr = String(params?.[0] ?? "").toLowerCase()
+          return (addr === CONTRACT ? SLOAD_0_CODE : "0x") as T
+        }
+        if (method === "eth_getStorageAt") {
+          return "0x000000000000000000000000000000000000000000000000000000000000002a" as T
+        }
+        throw new UnexpectedRpcMethod({ method })
+      },
+    })
+
+    const stack = Layer.mergeAll(
+      wasmCallEngine(WasmSource.Bytes({ bytes: wasmBytes })),
+      mockRpc,
+      ReplayMeterLive,
+    )
+
+    provide stack {
+      const res = try forkSimulate({
+        blockNumber: 256n,
+        from: CALLER,
+        to: CONTRACT,
+        data: "0x",
+        trace: true,
+      })
+      try Effect.try(() => {
+        assert.strictEqual(res.status, "success")
+        assert.strictEqual(res.output.length, 32)
+        assert.strictEqual(res.output[31], 0x2a)
+        assert.ok(res.stats.engineRuns >= 2)
+        assert.ok(res.stats.missingRounds >= 1)
+        assert.ok(res.stats.requests >= 6)
+        assert.ok(res.trace !== undefined)
+        assert.strictEqual(res.trace?.type, "CALL")
+        assert.strictEqual(res.trace?.from, CALLER)
+        assert.strictEqual(res.trace?.to, CONTRACT)
+      })
+    }
+  })
+
+  it.effect("forkTraceTransaction replays OP Stack 0x7e deposit + target call with callTracer", effect () => {
+    const txHash = "0x" + "aa".repeat(32)
+    const depositHash = "0x" + "dd".repeat(32)
+    const mockRpc = ReplayRpcLayer({
+      effect request<T = unknown>(method: string, params?: ReadonlyArray<unknown>): T!unknown {
+        if (method === "eth_chainId") return "0x2105" as T
+        if (method === "eth_getBlockByNumber") {
+          const num = String(params?.[0] ?? "")
+          if (num === "0x9") {
+            return {
+              number: "0x9",
+              hash: "0x" + "09".repeat(32),
+              timestamp: "0x6af4955a",
+              gasLimit: "0x1c9c380",
+              miner: "0x4200000000000000000000000000000000000011",
+              mixHash: "0x" + "01".repeat(32),
+              baseFeePerGas: "0x100",
+              transactions: [],
+            } as T
+          }
+          return {
+            number: "0xa",
+            hash: "0x" + "0a".repeat(32),
+            timestamp: "0x6af4955b",
+            gasLimit: "0x1c9c380",
+            miner: "0x4200000000000000000000000000000000000011",
+            mixHash: "0x" + "02".repeat(32),
+            baseFeePerGas: "0x100",
+            transactions: [
+              {
+                hash: depositHash,
+                type: "0x7e",
+                from: CALLER,
+                to: CALLER,
+                value: "0x0",
+                mint: "0x100000",
+                gas: "0xf4240",
+                input: "0x",
+                nonce: "0x0",
+              },
+              {
+                hash: txHash,
+                type: "0x2",
+                from: CALLER,
+                to: CONTRACT,
+                value: "0x0",
+                gas: "0x30d40",
+                maxFeePerGas: "0x200",
+                maxPriorityFeePerGas: "0x10",
+                input: "0x",
+                nonce: "0x1",
+              },
+            ],
+          } as T
+        }
+        if (method === "eth_getBalance") return "0xde0b6b3a7640000" as T
+        if (method === "eth_getTransactionCount") return "0x0" as T
+        if (method === "eth_getCode") {
+          const addr = String(params?.[0] ?? "").toLowerCase()
+          return (addr === CONTRACT ? RETURN_42_CODE : "0x") as T
+        }
+        throw new UnexpectedRpcMethod({ method })
+      },
+    })
+
+    const stack = Layer.mergeAll(
+      wasmCallEngine(WasmSource.Bytes({ bytes: wasmBytes })),
+      mockRpc,
+      ReplayMeterLive,
+    )
+
+    provide stack {
+      const traced = try forkTraceTransaction(txHash, 10n)
+      try Effect.try(() => {
+        assert.strictEqual(traced.frame.type, "CALL")
+        assert.strictEqual(traced.frame.from, CALLER)
+        assert.strictEqual(traced.frame.to, CONTRACT)
+        assert.strictEqual(traced.frame.error, undefined)
+        assert.strictEqual(traced.frame.output.length, 32)
+        assert.strictEqual(traced.frame.output[31], 0x2a)
+        assert.ok(traced.stats.engineRuns >= 2)
+      })
+    }
+  })
+})

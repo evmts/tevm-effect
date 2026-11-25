@@ -47,6 +47,7 @@ Core `@tevm/effect` has **zero `node:*` imports** and runs identically on Node, 
 - `toVoltaireTransport()` — matches `voltaire-effect` v2's `Transport` contract (`request` + `requestBatch`).
 - `toEip1193Provider()` — plug directly into `voltaire-effect` v2's `CustomTransport(provider)` so `voltaire-effect`'s `getChainId`, `getBalance`, `Contract`, `Multicall`, `Ens`, and `Streams` execute directly against in-process ZEVM!
 - `SignerLocalVoltaire(privateKey)` — local Secp256k1 signer powered by `@tevm/voltaire`.
+- `PostQuantumCrypto` / `PostQuantumCryptoLive`, `SignerMlDsa(level, secretKey)`, and `SignerLeanSphincs(seed, preset)` — FIPS-204 ML-DSA, FIPS-203 ML-KEM, Keccak-256 `LeanSphincs`, and EIP-8141 Frame Transactions (see [`docs/post-quantum.md`](./docs/post-quantum.md)).
 
 ## Quick Example (VibeLang)
 

@@ -1,0 +1,258 @@
+// Base & OP Stack chain fork schedule, B20 precompile guards, and L1/L2 gas rules.
+
+import type { B20Version, CallHardfork } from "./wasm-call-abi.ts"
+
+export type OpFork =
+  | "bedrock"
+  | "regolith"
+  | "canyon"
+  | "delta"
+  | "ecotone"
+  | "fjord"
+  | "granite"
+  | "holocene"
+  | "isthmus"
+  | "jovian"
+  | "azul"
+  | "beryl"
+  | "cobalt"
+  | "denim"
+
+export const OP_FORKS: ReadonlyArray<OpFork> = [
+  "bedrock",
+  "regolith",
+  "canyon",
+  "delta",
+  "ecotone",
+  "fjord",
+  "granite",
+  "holocene",
+  "isthmus",
+  "jovian",
+  "azul",
+  "beryl",
+  "cobalt",
+  "denim",
+]
+
+export interface ReplayChainConfig {
+  readonly chainId: bigint
+  readonly name: string
+  readonly isOpStack: boolean
+  readonly opForks: Readonly<Partial<Record<OpFork, bigint>>>
+  readonly defaultHardfork: CallHardfork
+}
+
+export interface ReplayForkRules {
+  readonly chainId: bigint
+  readonly isOpStack: boolean
+  readonly opFork: OpFork | undefined
+  readonly evmFork: CallHardfork
+  readonly p256Verify: boolean
+  readonly b20: boolean
+  readonly b20Version: B20Version
+  readonly isOsaka: boolean
+  readonly isPrague: boolean
+  readonly isCancun: boolean
+  readonly isShanghai: boolean
+}
+
+export const BASE_MAINNET_REPLAY: ReplayChainConfig = {
+  chainId: 8453n,
+  name: "Base",
+  isOpStack: true,
+  defaultHardfork: "osaka",
+  opForks: {
+    bedrock: 0n,
+    regolith: 0n,
+    canyon: 1704992401n,
+    delta: 1708560000n,
+    ecotone: 1710374401n,
+    fjord: 1720627201n,
+    granite: 1726070401n,
+    holocene: 1736445601n,
+    isthmus: 1746806401n,
+    jovian: 1764691201n,
+    azul: 1779991200n,
+    beryl: 1782410400n,
+    cobalt: 1790791200n,
+    denim: 1793901600n,
+  },
+}
+
+export const BASE_SEPOLIA_REPLAY: ReplayChainConfig = {
+  chainId: 84532n,
+  name: "Base Sepolia",
+  isOpStack: true,
+  defaultHardfork: "osaka",
+  opForks: {
+    bedrock: 0n,
+    regolith: 0n,
+    canyon: 1699981200n,
+    delta: 1703203200n,
+    ecotone: 1708534800n,
+    fjord: 1716998400n,
+    granite: 1723478400n,
+    holocene: 1732633200n,
+    isthmus: 1744905600n,
+  },
+}
+
+export const ETH_MAINNET_REPLAY: ReplayChainConfig = {
+  chainId: 1n,
+  name: "Ethereum",
+  isOpStack: false,
+  defaultHardfork: "osaka",
+  opForks: {},
+}
+
+export function chainConfigForId(chainId: bigint): ReplayChainConfig {
+  if (chainId === 8453n) return BASE_MAINNET_REPLAY
+  if (chainId === 84532n) return BASE_SEPOLIA_REPLAY
+  if (chainId === 1n) return ETH_MAINNET_REPLAY
+  return {
+    chainId,
+    name: `Chain ${chainId.toString()}`,
+    isOpStack: false,
+    defaultHardfork: "osaka",
+    opForks: {},
+  }
+}
+
+function evmForkOfOp(fork: OpFork): CallHardfork {
+  switch (fork) {
+    case "bedrock":
+    case "regolith":
+      return "merge"
+    case "canyon":
+    case "delta":
+      return "shanghai"
+    case "ecotone":
+    case "fjord":
+    case "granite":
+    case "holocene":
+      return "cancun"
+    case "isthmus":
+    case "jovian":
+      return "prague"
+    case "azul":
+    case "beryl":
+    case "cobalt":
+    case "denim":
+      return "osaka"
+  }
+}
+
+export function replayRulesAt(config: ReplayChainConfig, timestamp: bigint): ReplayForkRules {
+  let opFork: OpFork | undefined
+  if (config.isOpStack) {
+    for (const fork of OP_FORKS) {
+      const activation = config.opForks[fork]
+      if (activation !== undefined && activation <= timestamp) {
+        opFork = fork
+      }
+    }
+  }
+  const evmFork: CallHardfork = opFork !== undefined ? evmForkOfOp(opFork) : config.defaultHardfork
+  const opIdx = opFork === undefined ? -1 : OP_FORKS.indexOf(opFork)
+  const opAtLeast = (f: OpFork): boolean => opIdx >= 0 && opIdx >= OP_FORKS.indexOf(f)
+  const isOsaka = evmFork === "osaka"
+  const isPrague = isOsaka || evmFork === "prague"
+  const isCancun = isPrague || evmFork === "cancun"
+  const isShanghai = isCancun || evmFork === "shanghai"
+  const isBeryl = opAtLeast("beryl")
+  const isCobalt = opAtLeast("cobalt")
+  const isDenim = opAtLeast("denim")
+  const b20Version: B20Version = isDenim ? 3 : isCobalt ? 2 : isBeryl ? 1 : 0
+
+  return {
+    chainId: config.chainId,
+    isOpStack: config.isOpStack,
+    opFork,
+    evmFork,
+    p256Verify: opAtLeast("fjord") || isOsaka,
+    b20: isBeryl,
+    b20Version,
+    isOsaka,
+    isPrague,
+    isCancun,
+    isShanghai,
+  }
+}
+
+// Base B20 & Cobalt precompile addresses
+const B20_FACTORY = "0xb20f000000000000000000000000000000000000"
+const B20_ACTIVATION_REGISTRY = "0x8453000000000000000000000000000000000001"
+const B20_POLICY_REGISTRY = "0x8453000000000000000000000000000000000002"
+const B20_TOKEN_PREFIX = "0xb2000000000000000000"
+const NONCE_MANAGER = "0x813000000000000000000000000000000000aa01"
+const TX_CONTEXT = "0x813000000000000000000000000000000000aa02"
+
+export function isB20Address(address: string): boolean {
+  const a = address.toLowerCase()
+  return (
+    a === B20_FACTORY
+    || a === B20_ACTIVATION_REGISTRY
+    || a === B20_POLICY_REGISTRY
+    || a.startsWith(B20_TOKEN_PREFIX)
+  )
+}
+
+export function isGuardedPrecompile(address: string, version: number): boolean {
+  if (version < 1) return false
+  if (isB20Address(address)) return true
+  const a = address.toLowerCase()
+  return version >= 2 && (a === NONCE_MANAGER || a === TX_CONTEXT)
+}
+
+export function effectiveGasPrice(
+  baseFee: bigint,
+  gasPrice: bigint | undefined,
+  maxFeePerGas: bigint | undefined,
+  maxPriorityFeePerGas: bigint | undefined,
+): bigint {
+  if (maxFeePerGas !== undefined) {
+    const tip = maxPriorityFeePerGas ?? 0n
+    const cap = maxFeePerGas >= baseFee ? maxFeePerGas - baseFee : 0n
+    const priority = tip < cap ? tip : cap
+    return baseFee + priority
+  }
+  return gasPrice ?? baseFee
+}
+
+function smallToBigInt(x: number): bigint {
+  let n = 0n
+  let bit = 1n
+  let rest = x
+  while (rest > 0) {
+    if (rest % 2 === 1) n = n + bit
+    rest = Math.floor(rest / 2)
+    bit = bit * 2n
+  }
+  return n
+}
+
+export function intrinsicGas(
+  input: Uint8Array,
+  isCreate: boolean,
+  isShanghai: boolean,
+  accessListAddresses: number,
+  accessListSlots: number,
+  authorizationCount: number,
+): bigint {
+  let gas = isCreate ? 53_000n : 21_000n
+  let zeroBytes = 0n
+  let nonZeroBytes = 0n
+  for (let i = 0; i < input.length; i++) {
+    if (input[i] === 0) zeroBytes += 1n
+    else nonZeroBytes += 1n
+  }
+  gas += zeroBytes * 4n + nonZeroBytes * 16n
+  if (isCreate && isShanghai) {
+    const words = (smallToBigInt(input.length) + 31n) / 32n
+    gas += words * 2n
+  }
+  gas += smallToBigInt(accessListAddresses) * 2400n + smallToBigInt(accessListSlots) * 1900n
+  gas += smallToBigInt(authorizationCount) * 25_000n
+  return gas
+}

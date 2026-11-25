@@ -438,9 +438,16 @@ export const ZevmBackendMemory = Layer.succeed(ZevmBackend, {
         return ok(receipts.get(hash) ?? null)
       }
       if (method === "eth_getBlockReceipts") {
-        const idx = resolveBlockIndex(params[0])
-        if (idx === null) return ok(null)
-        const blk = blocks[idx]
+        const selector = params[0]
+        let blk: BlockObject<true> | undefined
+        if (typeof selector === "string" && /^0x[0-9a-fA-F]{64}$/.test(selector)) {
+          const target = selector.toLowerCase()
+          blk = blocks.find((b) => b.hash.toLowerCase() === target)
+        } else {
+          const idx = resolveBlockIndex(selector)
+          if (idx !== null) blk = blocks[idx]
+        }
+        if (blk === undefined) return ok(null)
         const list: ReceiptObject[] = []
         for (const tx of blk.transactions) {
           const rec = receipts.get(tx.hash.toLowerCase())

@@ -1,0 +1,45 @@
+// Public entrypoint for @tevm/effect/replay — platform-agnostic async fork simulation
+// and callTracer replay engine (runs in Cloudflare Workers, Browsers, and Node.js).
+
+export * from "./call-frames.vibe"
+export * from "./fork-replay.vibe"
+export * from "./op-stack.vibe"
+export type {
+  B20Version,
+  CallAccount,
+  CallBlockHash,
+  CallCode,
+  CallDoneOutcome,
+  CallEngineInfo,
+  CallEnv,
+  CallHardfork,
+  CallKind,
+  CallLog,
+  CallMissing,
+  CallOutcome,
+  CallRequestInput,
+  CallSlot,
+  CallState,
+  CallStateDiff,
+  CallTraceData,
+  CallTraceOptions,
+  CallTraceStep,
+  EngineErrorName,
+  ExecStatus,
+  HaltReason,
+  SlotKey,
+  WasmModule,
+} from "./wasm-call-abi.ts"
+export {
+  ABI_VERSION,
+  decodeCallResponse,
+  DEFAULT_TRACE_LIMIT,
+  encodeCallRequest,
+  FEATURE_B20,
+  FEATURE_BLS12_381,
+  FEATURE_BN254,
+  FEATURE_KZG,
+  FEATURE_P256VERIFY,
+  FEATURE_TRACE,
+  FEATURE_TRACE_CALL_MEMORY,
+} from "./wasm-call-abi.ts"

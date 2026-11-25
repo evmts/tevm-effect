@@ -1,0 +1,443 @@
+// geth-compatible callTracer CallFrame tree reconstruction & Error(string) revert decoding.
+
+import type { CallTraceStep } from "./wasm-call-abi.ts"
+
+export interface CallFrameLog {
+  readonly address: string
+  readonly topics: ReadonlyArray<string>
+  readonly data: Uint8Array
+  readonly position: number
+}
+
+export interface CallFrame {
+  readonly type: "CALL" | "STATICCALL" | "DELEGATECALL" | "CALLCODE" | "CREATE" | "CREATE2" | "SELFDESTRUCT"
+  readonly from: string
+  readonly to: string | undefined
+  readonly value: bigint | undefined
+  readonly gas: bigint
+  readonly gasUsed: bigint
+  readonly input: Uint8Array
+  readonly output: Uint8Array
+  readonly error: string | undefined
+  readonly revertReason: string | undefined
+  readonly logs: ReadonlyArray<CallFrameLog>
+  readonly calls: ReadonlyArray<CallFrame>
+}
+
+export interface CallTracerOptions {
+  readonly onlyTopCall?: boolean
+  readonly withLog?: boolean
+}
+
+export interface TopCallInput {
+  readonly from: string
+  readonly to: string | undefined
+  readonly value: bigint
+  readonly gasLimit: bigint
+  readonly data: Uint8Array
+  readonly status: "success" | "revert" | "halt"
+  readonly haltReason: string | undefined
+  readonly gasUsed: bigint
+  readonly output: Uint8Array
+  readonly createdAddress: string | undefined
+  readonly steps: ReadonlyArray<CallTraceStep>
+}
+
+module utf8Bridge {
+  const dec = new TextDecoder("utf-8", { fatal: false })
+
+  /** @throws {never} */
+  export function decodeUtf8Lossy(bytes: Uint8Array): string {
+    return dec.decode(bytes)
+  }
+}
+
+import { decodeUtf8Lossy } from utf8Bridge
+
+type CallType = CallFrame["type"]
+
+const OP_CREATE = 0xf0
+const OP_CALL = 0xf1
+const OP_CALLCODE = 0xf2
+const OP_RETURN = 0xf3
+const OP_DELEGATECALL = 0xf4
+const OP_CREATE2 = 0xf5
+const OP_STATICCALL = 0xfa
+const OP_REVERT = 0xfd
+const OP_SELFDESTRUCT = 0xff
+const OP_LOG0 = 0xa0
+const OP_LOG4 = 0xa4
+
+const ZERO_ADDRESS = "0x0000000000000000000000000000000000000000"
+const WORD_MASK = (1n << 256n) - 1n
+const ADDRESS_MASK = (1n << 160n) - 1n
+const MAX_READ_SIZE = 16_777_216n
+const MAX_READ_OFFSET = 4_294_967_296n
+const EMPTY = new Uint8Array(0)
+const REVERTED = "execution reverted"
+const ERROR_SELECTOR = [0x08, 0xc3, 0x79, 0xa0]
+
+function hexNibble(code: number): number {
+  if (code >= 48 && code <= 57) return code - 48
+  if (code >= 97 && code <= 102) return code - 87
+  if (code >= 65 && code <= 70) return code - 55
+  return 0
+}
+
+function hexToBytes(hex: string): Uint8Array {
+  const start = hex.startsWith("0x") || hex.startsWith("0X") ? 2 : 0
+  const len = Math.max(0, Math.floor((hex.length - start) / 2))
+  if (len === 0) return EMPTY
+  const out = new Uint8Array(len)
+  for (let i = 0; i < len; i++) {
+    const at = start + i * 2
+    out[i] = (hexNibble(hex.charCodeAt(at)) << 4) | hexNibble(hex.charCodeAt(at + 1))
+  }
+  return out
+}
+
+function clampGas(value: bigint, max: bigint): bigint {
+  if (max <= 0n || value <= 0n) return 0n
+  return value > max ? max : value
+}
+
+function enteredGasUsed(gas: bigint, lastGas: bigint, lastCost: bigint, halted: boolean): bigint {
+  if (halted) return clampGas(gas, gas)
+  return clampGas(gas - (lastGas - lastCost), gas)
+}
+
+function notEnteredGas(gasArgument: bigint, stepGas: bigint): bigint {
+  const gas = gasArgument < stepGas ? gasArgument : stepGas
+  return gas < 0n ? 0n : gas
+}
+
+function readable(offset: bigint, size: bigint): boolean {
+  return size > 0n && size <= MAX_READ_SIZE && offset >= 0n && offset <= MAX_READ_OFFSET
+}
+
+function wordToAddress(word: bigint): string {
+  return "0x" + (word & ADDRESS_MASK).toString(16).padStart(40, "0")
+}
+
+function wordToHash(word: bigint): string {
+  return "0x" + (word & WORD_MASK).toString(16).padStart(64, "0")
+}
+
+function readMemory(memoryHex: string, offset: bigint, size: bigint): Uint8Array {
+  if (!readable(offset, size)) return EMPTY
+  const out = new Uint8Array(Number(size))
+  if (memoryHex.length <= 2) return out
+  const memory = hexToBytes(memoryHex)
+  const start = Number(offset)
+  const end = Math.min(memory.length, start + out.length)
+  for (let i = start; i < end; i++) out[i - start] = memory[i]!
+  return out
+}
+
+function peek(stack: ReadonlyArray<bigint>, k: number): bigint {
+  return stack[stack.length - 1 - k]!
+}
+
+function stackTop(step: CallTraceStep): bigint {
+  return step.stack.length === 0 ? 0n : peek(step.stack, 0)
+}
+
+function wordAt(bytes: Uint8Array, at: number, limit: number): number | undefined {
+  let word = 0
+  for (let i = 0; i < 32; i++) {
+    word = word * 256 + bytes[at + i]!
+    if (word > limit) return undefined
+  }
+  return word
+}
+
+/** Decode Solidity `Error(string)` revert message, or `undefined`. */
+export function decodeErrorStringRevert(output: Uint8Array): string | undefined {
+  if (output.length < 68) return undefined
+  for (let i = 0; i < 4; i++) {
+    if (output[i] !== ERROR_SELECTOR[i]) return undefined
+  }
+  const offset = wordAt(output, 4, output.length - 36)
+  if (offset === undefined) return undefined
+  const start = 4 + offset + 32
+  const length = wordAt(output, 4 + offset, output.length - start)
+  if (length === undefined) return undefined
+  return decodeUtf8Lossy(output.subarray(start, start + length))
+}
+
+type PendingLog = {
+  readonly ctx: number
+  readonly topics: ReadonlyArray<string>
+  readonly data: Uint8Array
+  readonly position: number
+}
+
+type Builder = {
+  readonly type: CallType
+  readonly fromCtx: number
+  to: string | undefined
+  readonly value: bigint | undefined
+  readonly gas: bigint
+  gasUsed: bigint
+  readonly input: Uint8Array
+  output: Uint8Array
+  error: string | undefined
+  revertReason: string | undefined
+  readonly logs: Array<PendingLog>
+  readonly calls: Array<Builder>
+}
+
+type OpenFrame = {
+  readonly b: Builder
+  readonly depth: number
+  readonly ctx: number
+  last: CallTraceStep | undefined
+}
+
+function newBuilder(
+  type: CallType,
+  fromCtx: number,
+  to: string | undefined,
+  value: bigint | undefined,
+  gas: bigint,
+  input: Uint8Array,
+): Builder {
+  return {
+    type,
+    fromCtx,
+    to,
+    value,
+    gas,
+    gasUsed: 0n,
+    input,
+    output: EMPTY,
+    error: undefined,
+    revertReason: undefined,
+    logs: [],
+    calls: [],
+  }
+}
+
+function callTypeOf(op: number): CallType | undefined {
+  if (op === OP_CALL) return "CALL"
+  if (op === OP_CALLCODE) return "CALLCODE"
+  if (op === OP_DELEGATECALL) return "DELEGATECALL"
+  if (op === OP_STATICCALL) return "STATICCALL"
+  if (op === OP_CREATE) return "CREATE"
+  if (op === OP_CREATE2) return "CREATE2"
+  return undefined
+}
+
+function stackNeeded(type: CallType): number {
+  if (type === "CALL" || type === "CALLCODE") return 7
+  if (type === "DELEGATECALL" || type === "STATICCALL") return 6
+  if (type === "CREATE") return 3
+  return 4
+}
+
+function isCreate(type: CallType): boolean {
+  return type === "CREATE" || type === "CREATE2"
+}
+
+function isLog(op: number): boolean {
+  return op >= OP_LOG0 && op <= OP_LOG4
+}
+
+function closeEntered(
+  frame: OpenFrame,
+  parentStep: CallTraceStep | undefined,
+  contexts: Array<string>,
+): void {
+  const b = frame.b
+  const last = frame.last
+  if (last !== undefined) {
+    const stepErr = last.error === "none" ? undefined : last.error
+    const halted = stepErr !== undefined && last.op !== OP_REVERT
+    b.gasUsed = enteredGasUsed(b.gas, last.gas, last.gasCost, halted)
+    if ((last.op === OP_RETURN || last.op === OP_REVERT) && last.stack.length >= 2) {
+      b.output = readMemory(last.memory, peek(last.stack, 0), peek(last.stack, 1))
+    }
+    b.error = last.op === OP_REVERT ? REVERTED : stepErr
+    if (b.error === REVERTED) b.revertReason = decodeErrorStringRevert(b.output)
+  }
+  if (isCreate(b.type)) {
+    const word = parentStep === undefined ? 0n : stackTop(parentStep)
+    b.to = word === 0n ? undefined : wordToAddress(word)
+    contexts[frame.ctx] = b.to ?? ZERO_ADDRESS
+  }
+}
+
+function addLog(step: CallTraceStep, frame: OpenFrame): void {
+  const n = step.op - OP_LOG0
+  if (step.stack.length < 2 + n) return
+  const topics: Array<string> = []
+  for (let k = 0; k < n; k++) topics.push(wordToHash(peek(step.stack, 2 + k)))
+  const data = readMemory(step.memory, peek(step.stack, 0), peek(step.stack, 1))
+  frame.b.logs.push({ ctx: frame.ctx, topics, data, position: frame.b.calls.length })
+}
+
+function openChild(
+  type: CallType,
+  step: CallTraceStep,
+  next: CallTraceStep | undefined,
+  parent: OpenFrame,
+  open: Array<OpenFrame>,
+  contexts: Array<string>,
+): void {
+  const st = step.stack
+  const create = isCreate(type)
+  const hasValue = type === "CALL" || type === "CALLCODE"
+  let to: string | undefined
+  let value: bigint | undefined
+  let input: Uint8Array = EMPTY
+  let gasArgument = 0n
+  let outOffset = 0n
+  let outSize = 0n
+
+  if (create) {
+    value = peek(st, 0)
+    input = readMemory(step.memory, peek(st, 1), peek(st, 2))
+  } else {
+    gasArgument = peek(st, 0)
+    to = wordToAddress(peek(st, 1))
+    const a = hasValue ? 3 : 2
+    if (hasValue) value = peek(st, 2)
+    else if (type === "DELEGATECALL") value = parent.b.value ?? 0n
+    input = readMemory(step.memory, peek(st, a), peek(st, a + 1))
+    outOffset = peek(st, a + 2)
+    outSize = peek(st, a + 3)
+  }
+
+  let ctx = parent.ctx
+  if (create || type === "CALL" || type === "STATICCALL") {
+    ctx = contexts.length
+    contexts.push(to ?? ZERO_ADDRESS)
+  }
+
+  const entered = next !== undefined && next.depth === step.depth + 1
+  const gas = entered ? next.gas : create ? step.gas : notEnteredGas(gasArgument, step.gas)
+  const child = newBuilder(type, parent.ctx, to, value, gas, input)
+  parent.b.calls.push(child)
+
+  if (entered) {
+    open.push({ b: child, depth: step.depth + 1, ctx, last: undefined })
+    return
+  }
+
+  child.gasUsed = clampGas(step.gasCost, gas)
+  if (next !== undefined && next.depth === step.depth) {
+    const top = stackTop(next)
+    if (top === 0n) child.error = "call failed"
+    if (create) {
+      child.to = top === 0n ? undefined : wordToAddress(top)
+    } else {
+      child.output = readMemory(next.memory, outOffset, outSize)
+    }
+  } else if (create) {
+    child.to = undefined
+  }
+  if (create) contexts[ctx] = child.to ?? ZERO_ADDRESS
+}
+
+function finishTree(root: Builder, contexts: ReadonlyArray<string>): CallFrame {
+  const order: Array<{ readonly b: Builder; readonly failed: boolean }> = []
+  const stack: Array<{ readonly b: Builder; readonly failed: boolean }> = [
+    { b: root, failed: root.error !== undefined },
+  ]
+  while (stack.length > 0) {
+    const item = stack.pop()!
+    order.push(item)
+    for (let i = item.b.calls.length - 1; i >= 0; i--) {
+      const child = item.b.calls[i]!
+      stack.push({ b: child, failed: item.failed || child.error !== undefined })
+    }
+  }
+  const built = new Map<Builder, CallFrame>()
+  for (let i = order.length - 1; i >= 0; i--) {
+    const { b, failed } = order[i]!
+    const logs: ReadonlyArray<CallFrameLog> = failed
+      ? []
+      : b.logs.map((l) => ({ address: contexts[l.ctx]!, topics: l.topics, data: l.data, position: l.position }))
+    const calls = b.calls.map((c) => built.get(c)!)
+    built.set(b, {
+      type: b.type,
+      from: contexts[b.fromCtx]!,
+      to: b.to,
+      value: b.value,
+      gas: b.gas,
+      gasUsed: b.gasUsed,
+      input: b.input,
+      output: b.output,
+      error: b.error,
+      revertReason: b.revertReason,
+      logs,
+      calls,
+    })
+  }
+  return built.get(root)!
+}
+
+/** Reconstruct geth's `callTracer` tree iteratively from ZEVM call trace steps. */
+export function buildCallFrameTree(input: TopCallInput, options: CallTracerOptions = {}): CallFrame {
+  const withLog = options.withLog === true
+  const createTx = input.to === undefined
+  const success = input.status === "success"
+  const topError = success
+    ? undefined
+    : input.status === "revert"
+    ? REVERTED
+    : (input.haltReason ?? "execution halted")
+  const topContext = createTx ? (input.createdAddress ?? ZERO_ADDRESS) : input.to!
+  const contexts: Array<string> = [input.from.toLowerCase(), topContext.toLowerCase()]
+  const top = newBuilder(
+    createTx ? "CREATE" : "CALL",
+    0,
+    createTx ? (success ? input.createdAddress : undefined) : input.to,
+    input.value,
+    input.gasLimit,
+    input.data,
+  )
+  top.gasUsed = input.gasUsed
+  top.output = input.output
+  top.error = topError
+  top.revertReason = topError === REVERTED ? decodeErrorStringRevert(input.output) : undefined
+  const topFrame: OpenFrame = { b: top, depth: 1, ctx: 1, last: undefined }
+
+  if (options.onlyTopCall === true) {
+    if (withLog) {
+      for (const s of input.steps) {
+        if (s.depth === 1 && s.error === "none" && isLog(s.op)) addLog(s, topFrame)
+      }
+    }
+    return finishTree(top, contexts)
+  }
+
+  const open: Array<OpenFrame> = [topFrame]
+  for (let i = 0; i < input.steps.length; i++) {
+    const s = input.steps[i]!
+    const next = input.steps[i + 1]
+    while (open.length > 1 && open[open.length - 1]!.depth > s.depth) {
+      const closing = open.pop()!
+      const parentDepth = open[open.length - 1]!.depth
+      closeEntered(closing, s.depth === parentDepth ? s : undefined, contexts)
+    }
+    const frame = open[open.length - 1]!
+    if (s.depth !== frame.depth) continue
+    frame.last = s
+    if (s.error !== "none") continue
+    const type = callTypeOf(s.op)
+    if (type !== undefined) {
+      if (s.stack.length >= stackNeeded(type)) openChild(type, s, next, frame, open, contexts)
+    } else if (s.op === OP_SELFDESTRUCT) {
+      if (s.stack.length > 0) {
+        frame.b.calls.push(newBuilder("SELFDESTRUCT", frame.ctx, wordToAddress(stackTop(s)), undefined, 0n, EMPTY))
+      }
+    } else if (withLog && isLog(s.op)) {
+      addLog(s, frame)
+    }
+  }
+  while (open.length > 1) {
+    closeEntered(open.pop()!, undefined, contexts)
+  }
+  return finishTree(top, contexts)
+}

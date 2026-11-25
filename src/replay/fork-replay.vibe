@@ -1,0 +1,1050 @@
+// Platform-agnostic, Effect-native async fork replay & simulation engine for @tevm/effect.
+// Powered by stateless call-level ZEVM WASM (MISSING-state lazy hydration) + @tevm/voltaire Keccak256.
+// Zero node:* imports: runs in Cloudflare Workers, Browsers, and Node.js.
+
+import { voltaireKeccak256 } from "../voltaire/native-voltaire.ts"
+import { buildCallFrameTree, type CallFrame, decodeErrorStringRevert } from "./call-frames.vibe"
+import { chainConfigForId, effectiveGasPrice, intrinsicGas, isGuardedPrecompile, replayRulesAt } from "./op-stack.vibe"
+import {
+  type CallAccount,
+  type CallBlockHash,
+  type CallCode,
+  type CallDoneOutcome,
+  type CallEngineInfo,
+  type CallLog,
+  type CallMissing,
+  type CallOutcome,
+  type CallRequestInput,
+  type CallSlot,
+  type CallState,
+  compileCallWasmBytes,
+  compileCallWasmUrl,
+  decodeCallResponse,
+  DEFAULT_TRACE_LIMIT,
+  encodeCallRequest,
+  type EngineErrorName,
+  executeCallWasm,
+  FEATURE_B20,
+  FEATURE_TRACE_CALL_MEMORY,
+  loadCallWasmModule,
+  type SlotKey,
+  type WasmModule,
+} from "./wasm-call-abi.ts"
+
+// ── Errors ───────────────────────────────────────────────────────────────────
+
+export error EngineUnavailable {
+  reason: string
+}
+
+export error EngineFault {
+  reason: string
+}
+
+export error EngineRejected {
+  code: number
+  name: EngineErrorName | "unknown"
+  message: string
+}
+
+export error MalformedResponse {
+  offset: number
+  reason: string
+}
+
+export error ForkUnavailable {
+  message: string
+  cause?: unknown
+}
+
+export error StateForkError {
+  message: string
+  cause?: unknown
+}
+
+export error BlockNotFound {
+  block: string
+  message: string
+}
+
+export error TransactionNotFound {
+  hash: string
+  message: string
+}
+
+export error MissingStateLoop {
+  rounds: number
+  reason: "limit" | "stalled" | "repeated"
+  key: string
+}
+
+export error UnsupportedPrecompile {
+  address: string
+  precompile: "b20"
+}
+
+export error InvalidReplayInput {
+  field: string
+  message: string
+}
+
+export type CallEngineError = EngineFault | EngineRejected | MalformedResponse
+
+export type ForkReplayError =
+  | CallEngineError
+  | ForkUnavailable
+  | StateForkError
+  | BlockNotFound
+  | TransactionNotFound
+  | MissingStateLoop
+  | UnsupportedPrecompile
+  | InvalidReplayInput
+
+// ── CallEngine Service & WASM Loaders ────────────────────────────────────────
+
+export data WasmSource {
+  Module { module: WasmModule }
+  Bytes { bytes: Uint8Array }
+  Url { url: string }
+}
+
+export service CallEngine {
+  static readonly key = "@tevm/effect/replay/CallEngine"
+  readonly info: CallEngineInfo
+  execute(call: CallRequestInput, state: CallState): CallOutcome!CallEngineError
+}
+
+export function engineSupportsFeature(info: CallEngineInfo, bit: number): boolean {
+  return (info.features & bit) !== 0
+}
+
+function makeEngineFromRaw(
+  info: CallEngineInfo,
+  execRaw: (request: Uint8Array) => Uint8Array!EngineFault,
+): CallEngine.Shape {
+  return CallEngine.of({
+    info,
+    effect execute(call: CallRequestInput, state: CallState): CallOutcome!CallEngineError {
+      const reqBytes = encodeCallRequest(call, state)
+      const resBytes = try execRaw(reqBytes)
+      const decoded = decodeCallResponse(resBytes)
+      if (!decoded.ok) {
+        if (decoded.kind === "rejected") {
+          throw new EngineRejected({ code: decoded.code, name: decoded.name, message: decoded.message })
+        }
+        throw new MalformedResponse({ offset: decoded.offset, reason: decoded.reason })
+      }
+      return decoded.outcome
+    },
+  })
+}
+
+/** Build a `CallEngine` Layer from an in-memory function (for unit tests & custom engines). */
+export function callEngineFromFunction(
+  info: CallEngineInfo,
+  fn: (request: Uint8Array) => Uint8Array,
+): Layer.Layer<CallEngine> {
+  return Layer.succeed(
+    CallEngine,
+    makeEngineFromRaw(info, (request) =>
+      Effect.try({
+        try: () => fn(request),
+        catch: (cause) => new EngineFault({ reason: cause instanceof Error ? cause.message : String(cause) }),
+      })),
+  )
+}
+
+/** Build a `CallEngine` Layer from a compiled `zevm-call.wasm` Module, bytes, or URL. */
+export function wasmCallEngine(source: WasmSource): Layer.Layer<CallEngine, EngineUnavailable> {
+  return Layer.effect(
+    CallEngine,
+    effect {
+      const module = try match (source) {
+        when { _tag: "Module", let module }: Effect.succeed(module);
+        when { _tag: "Bytes", let bytes }: tryPromise({
+          try: () => compileCallWasmBytes(bytes),
+          catch: (cause) => new EngineUnavailable({ reason: cause instanceof Error ? cause.message : String(cause) }),
+        });
+        when { _tag: "Url", let url }: tryPromise({
+          try: () => compileCallWasmUrl(url),
+          catch: (cause) => new EngineUnavailable({ reason: cause instanceof Error ? cause.message : String(cause) }),
+        });
+      }
+      const loaded = loadCallWasmModule(module)
+      if (!loaded.ok) {
+        throw new EngineUnavailable({ reason: loaded.reason })
+      }
+      const instance = loaded.value
+      const semaphore = try Semaphore.make(1)
+      return makeEngineFromRaw(instance.info, (request) =>
+        semaphore.withPermits(1)(
+          effect {
+            const res = executeCallWasm(instance, request)
+            if (!res.ok) {
+              throw new EngineFault({ reason: res.reason })
+            }
+            return res.value
+          },
+        ))
+    },
+  )
+}
+
+// ── ReplayMeter Service ──────────────────────────────────────────────────────
+
+export interface ReplayStats {
+  readonly engineRuns: number
+  readonly missingRounds: number
+  readonly fetchRounds: number
+  readonly requests: number
+  readonly hints: number
+}
+
+export const ZERO_STATS: ReplayStats = {
+  engineRuns: 0,
+  missingRounds: 0,
+  fetchRounds: 0,
+  requests: 0,
+  hints: 0,
+}
+
+export service ReplayMeter {
+  static readonly key = "@tevm/effect/replay/ReplayMeter"
+  add(field: keyof ReplayStats, delta: number): void!!
+  read(): ReplayStats!!
+}
+
+export const ReplayMeterLive: Layer.Layer<ReplayMeter> = Layer.effect(
+  ReplayMeter,
+  effect {
+    const state = try Ref.make<ReplayStats>(ZERO_STATS)
+    return ReplayMeter.of({
+      add: (field, delta) => Ref.update(state, (s) => ({ ...s, [field]: s[field] + delta })),
+      read: () => Ref.get(state),
+    })
+  },
+)
+
+export const ReplayMeterNoop: Layer.Layer<ReplayMeter> = Layer.succeed(ReplayMeter, {
+  add: () => Effect.void,
+  read: () => Effect.succeed(ZERO_STATS),
+})
+
+// ── Upstream RPC Boundary (works with voltaire-effect OR @tevm/effect Transport) ─
+
+export interface ReplayRpcClient {
+  readonly request: <T = unknown>(method: string, params?: ReadonlyArray<unknown>) => T!unknown
+}
+
+export service ReplayRpc {
+  static readonly key = "@tevm/effect/replay/ReplayRpc"
+  readonly request: <T = unknown>(method: string, params?: ReadonlyArray<unknown>) => T!unknown
+}
+
+export function ReplayRpcLayer(client: ReplayRpcClient): Layer.Layer<ReplayRpc> {
+  return Layer.succeed(ReplayRpc, client)
+}
+
+// ── Fork Simulation & Transaction Trace Types ────────────────────────────────
+
+export interface ForkSimulateParams {
+  readonly blockNumber: bigint
+  readonly from?: string
+  readonly to?: string
+  readonly data?: string
+  readonly value?: bigint
+  readonly gas?: bigint
+  readonly trace?: boolean
+}
+
+export interface ForkExecutionLog {
+  readonly address: string
+  readonly topics: ReadonlyArray<string>
+  readonly data: Uint8Array
+}
+
+export interface ForkSimulateResult {
+  readonly status: "success" | "revert" | "halt"
+  readonly output: Uint8Array
+  readonly gasUsed: bigint
+  readonly logs: ReadonlyArray<ForkExecutionLog>
+  readonly createdAddress: string | undefined
+  readonly revertReason: string | undefined
+  readonly trace: CallFrame | undefined
+  readonly stats: ReplayStats
+}
+
+export interface ForkTraceResult {
+  readonly frame: CallFrame
+  readonly stats: ReplayStats
+}
+
+// ── Helpers ──────────────────────────────────────────────────────────────────
+
+const ZERO_ADDRESS = "0x0000000000000000000000000000000000000000"
+const ZERO_HASH = "0x0000000000000000000000000000000000000000000000000000000000000000"
+const EMPTY_CODE_HASH = "0xc5d2460186f7233c927e7db2dcc703c0e500b653ca82273b7bfad8045d85a470"
+const MAX_MISSING_ROUNDS = 64
+const COLD_KEY_MIN_GAS = 1900n
+
+function hexNibble(code: number): number {
+  if (code >= 48 && code <= 57) return code - 48
+  if (code >= 97 && code <= 102) return code - 87
+  if (code >= 65 && code <= 70) return code - 55
+  return 0
+}
+
+function smallToBigInt(x: number): bigint {
+  let n = 0n
+  let bit = 1n
+  let rest = x
+  while (rest > 0) {
+    if (rest % 2 === 1) n = n + bit
+    rest = Math.floor(rest / 2)
+    bit = bit * 2n
+  }
+  return n
+}
+
+function hexToBigInt(hex: string): bigint {
+  const body = hex.startsWith("0x") || hex.startsWith("0X") ? hex.slice(2) : hex
+  if (body.length === 0) return 0n
+  let n = 0n
+  let i = 0
+  while (i < body.length) {
+    const end = Math.min(i + 12, body.length)
+    let chunk = 0
+    let shift = 1n
+    for (let j = i; j < end; j++) {
+      chunk = chunk * 16 + hexNibble(body.charCodeAt(j))
+      shift = shift * 16n
+    }
+    n = n * shift + smallToBigInt(chunk)
+    i = end
+  }
+  return n
+}
+
+function hexToBytes(hex: string): Uint8Array {
+  const start = hex.startsWith("0x") || hex.startsWith("0X") ? 2 : 0
+  const len = Math.max(0, Math.floor((hex.length - start) / 2))
+  const out = new Uint8Array(len)
+  for (let i = 0; i < len; i++) {
+    const at = start + i * 2
+    out[i] = (hexNibble(hex.charCodeAt(at)) << 4) | hexNibble(hex.charCodeAt(at + 1))
+  }
+  return out
+}
+
+function toHexQuantity(n: bigint): string {
+  return `0x${n.toString(16)}`
+}
+
+function toSlotHex(slot: bigint): string {
+  return `0x${slot.toString(16).padStart(64, "0")}`
+}
+
+function normalizeHex(hex: string | undefined): string {
+  if (hex === undefined || hex.length === 0) return "0x"
+  return hex.toLowerCase()
+}
+
+function parseRpcQuantity(raw: unknown, fallback = 0n): bigint {
+  if (typeof raw === "string" && (raw.startsWith("0x") || raw.startsWith("0X"))) {
+    return hexToBigInt(raw)
+  }
+  if (typeof raw === "bigint") return raw
+  if (typeof raw === "number" && Number.isSafeInteger(raw) && raw >= 0) return smallToBigInt(raw)
+  return fallback
+}
+
+function unwrapUpstreamMessage(cause: unknown): string {
+  if (typeof cause === "object" && cause !== null && "message" in cause && typeof cause.message === "string") {
+    return cause.message
+  }
+  return String(cause)
+}
+
+function missingRoundLimit(gasLimit: bigint): number {
+  const byGas = gasLimit > 0n ? gasLimit / COLD_KEY_MIN_GAS : 0n
+  const capped = byGas > 1_000_000_000n ? 1_000_000_000n : byGas
+  return MAX_MISSING_ROUNDS + 256 + Number(capped)
+}
+
+function refusedB20Address(message: string): string | undefined {
+  const m = /^b20 (0x[0-9a-f]{40}) /.exec(message)
+  return m === null ? undefined : m[1]
+}
+
+// ── Mutable In-Memory Fork State Overlay ─────────────────────────────────────
+
+interface RpcBlockHeader {
+  readonly number: bigint
+  readonly hash: string
+  readonly timestamp: bigint
+  readonly gasLimit: bigint
+  readonly coinbase: string
+  readonly prevRandao: string
+  readonly baseFee: bigint
+  readonly blobBaseFee: bigint
+  readonly transactions: ReadonlyArray<RpcBlockTx>
+}
+
+interface RpcBlockTx {
+  readonly hash: string
+  readonly type: number
+  readonly from: string
+  readonly to: string | undefined
+  readonly value: bigint
+  readonly gas: bigint
+  readonly gasPrice: bigint | undefined
+  readonly maxFeePerGas: bigint | undefined
+  readonly maxPriorityFeePerGas: bigint | undefined
+  readonly input: string
+  readonly nonce: bigint
+  readonly mint: bigint | undefined
+  readonly accessList: ReadonlyArray<{ readonly address: string; readonly storageKeys: ReadonlyArray<bigint> }>
+  readonly blobVersionedHashes: ReadonlyArray<string>
+  readonly authorizationCount: number
+}
+
+function parseBlockHeader(raw: unknown): RpcBlockHeader | undefined {
+  if (typeof raw !== "object" || raw === null) return undefined
+  const obj = raw as Record<string, unknown>
+  if (typeof obj["number"] !== "string" || typeof obj["hash"] !== "string") return undefined
+  const rawTxs = Array.isArray(obj["transactions"]) ? obj["transactions"] : []
+  const transactions: Array<RpcBlockTx> = []
+  for (const item of rawTxs) {
+    if (typeof item !== "object" || item === null) continue
+    const t = item as Record<string, unknown>
+    if (typeof t["hash"] !== "string" || typeof t["from"] !== "string") continue
+    const rawAl = Array.isArray(t["accessList"]) ? t["accessList"] : []
+    const accessList: Array<{ readonly address: string; readonly storageKeys: ReadonlyArray<bigint> }> = []
+    for (const entry of rawAl) {
+      if (typeof entry !== "object" || entry === null) continue
+      const e = entry as Record<string, unknown>
+      if (typeof e["address"] !== "string") continue
+      const keys = Array.isArray(e["storageKeys"])
+        ? e["storageKeys"].filter((k): k is string => typeof k === "string").map(hexToBigInt)
+        : []
+      accessList.push({ address: e["address"].toLowerCase(), storageKeys: keys })
+    }
+    const blobHashes = Array.isArray(t["blobVersionedHashes"])
+      ? t["blobVersionedHashes"].filter((h): h is string => typeof h === "string").map((h) => h.toLowerCase())
+      : []
+    const authList = Array.isArray(t["authorizationList"]) ? t["authorizationList"] : []
+    transactions.push({
+      hash: t["hash"].toLowerCase(),
+      type: Number(parseRpcQuantity(t["type"], 0n)),
+      from: t["from"].toLowerCase(),
+      to: typeof t["to"] === "string" && t["to"].length > 0 ? t["to"].toLowerCase() : undefined,
+      value: parseRpcQuantity(t["value"], 0n),
+      gas: parseRpcQuantity(t["gas"], 21_000n),
+      gasPrice: t["gasPrice"] !== undefined && t["gasPrice"] !== null ? parseRpcQuantity(t["gasPrice"]) : undefined,
+      maxFeePerGas: t["maxFeePerGas"] !== undefined && t["maxFeePerGas"] !== null
+        ? parseRpcQuantity(t["maxFeePerGas"])
+        : undefined,
+      maxPriorityFeePerGas: t["maxPriorityFeePerGas"] !== undefined && t["maxPriorityFeePerGas"] !== null
+        ? parseRpcQuantity(t["maxPriorityFeePerGas"])
+        : undefined,
+      input: typeof t["input"] === "string" ? t["input"].toLowerCase() : "0x",
+      nonce: parseRpcQuantity(t["nonce"], 0n),
+      mint: t["mint"] !== undefined && t["mint"] !== null ? parseRpcQuantity(t["mint"]) : undefined,
+      accessList,
+      blobVersionedHashes: blobHashes,
+      authorizationCount: authList.length,
+    })
+  }
+  return {
+    number: parseRpcQuantity(obj["number"], 0n),
+    hash: obj["hash"].toLowerCase(),
+    timestamp: parseRpcQuantity(obj["timestamp"], 0n),
+    gasLimit: parseRpcQuantity(obj["gasLimit"], 30_000_000n),
+    coinbase: typeof obj["miner"] === "string" ? obj["miner"].toLowerCase() : ZERO_ADDRESS,
+    prevRandao: typeof obj["mixHash"] === "string" ? obj["mixHash"].toLowerCase() : ZERO_HASH,
+    baseFee: parseRpcQuantity(obj["baseFeePerGas"], 0n),
+    blobBaseFee: 1n,
+    transactions,
+  }
+}
+
+interface ForkOverlay {
+  readonly forkBlockHex: string
+  readonly accounts: Map<string, CallAccount>
+  readonly storage: Map<string, CallSlot>
+  readonly codes: Map<string, CallCode>
+  readonly blockHashes: Map<bigint, string>
+  readonly codeOwners: Map<string, string>
+}
+
+function makeOverlay(forkBlockNumber: bigint): ForkOverlay {
+  return {
+    forkBlockHex: toHexQuantity(forkBlockNumber),
+    accounts: new Map(),
+    storage: new Map(),
+    codes: new Map([[EMPTY_CODE_HASH, { hash: EMPTY_CODE_HASH, code: "0x" }]]),
+    blockHashes: new Map(),
+    codeOwners: new Map(),
+  }
+}
+
+function snapshotOverlay(overlay: ForkOverlay): CallState {
+  return {
+    accounts: [...overlay.accounts.values()],
+    storage: [...overlay.storage.values()],
+    codes: [...overlay.codes.values()],
+    blockHashes: [...overlay.blockHashes.entries()].map(([number, hash]) => ({ number, hash })),
+  }
+}
+
+function applyDiffToOverlay(overlay: ForkOverlay, outcome: CallDoneOutcome): void {
+  for (const acc of outcome.stateDiff.accounts) {
+    const addr = acc.address.toLowerCase()
+    if (acc.deleted) {
+      overlay.accounts.set(addr, {
+        address: addr,
+        nonce: 0n,
+        balance: 0n,
+        codeHash: EMPTY_CODE_HASH,
+        storageComplete: true,
+      })
+    } else {
+      const existing = overlay.accounts.get(addr)
+      overlay.accounts.set(addr, {
+        address: addr,
+        nonce: acc.nonce,
+        balance: acc.balance,
+        codeHash: acc.codeHash.toLowerCase(),
+        storageComplete: acc.created || (existing?.storageComplete ?? false),
+      })
+    }
+  }
+  for (const slot of outcome.stateDiff.storage) {
+    const addr = slot.address.toLowerCase()
+    overlay.storage.set(`${addr}:${slot.slot.toString(16)}`, {
+      address: addr,
+      slot: slot.slot,
+      value: slot.value,
+    })
+  }
+  for (const code of outcome.stateDiff.codes) {
+    const hash = code.hash.toLowerCase()
+    overlay.codes.set(hash, { hash, code: code.code.toLowerCase() })
+  }
+}
+
+effect function rpcCall<T>(
+  rpc: ReplayRpcClient,
+  meter: ReplayMeter.Shape,
+  method: string,
+  params: ReadonlyArray<unknown>,
+  wrapAsFork: boolean,
+): T!(ForkUnavailable | StateForkError) {
+  try meter.add("requests", 1)
+  return rpc.request<T>(method, params) catch effect (cause) => {
+    const msg = unwrapUpstreamMessage(cause)
+    if (wrapAsFork) {
+      throw new ForkUnavailable({ message: msg, cause })
+    }
+    throw new StateForkError({ message: msg, cause })
+  }
+}
+
+effect function fetchAccountIntoOverlay(
+  rpc: ReplayRpcClient,
+  meter: ReplayMeter.Shape,
+  overlay: ForkOverlay,
+  address: string,
+): void!(ForkUnavailable | StateForkError) {
+  const addr = address.toLowerCase()
+  if (overlay.accounts.has(addr)) return
+  const [balRaw, nonceRaw, codeRaw] = try.all [
+    rpcCall<unknown>(rpc, meter, "eth_getBalance", [addr, overlay.forkBlockHex], false),
+    rpcCall<unknown>(rpc, meter, "eth_getTransactionCount", [addr, overlay.forkBlockHex], false),
+    rpcCall<unknown>(rpc, meter, "eth_getCode", [addr, overlay.forkBlockHex], false),
+  ]
+  const balance = parseRpcQuantity(balRaw, 0n)
+  const nonce = parseRpcQuantity(nonceRaw, 0n)
+  const code = typeof codeRaw === "string" && codeRaw.startsWith("0x") ? codeRaw.toLowerCase() : "0x"
+  const codeHash = code === "0x"
+    ? EMPTY_CODE_HASH
+    : (try Effect.try({
+      try: () => voltaireKeccak256(code as `0x${string}`),
+      catch: (cause) => new StateForkError({ message: `keccak256 failed for ${addr}`, cause }),
+    })).toLowerCase()
+  overlay.accounts.set(addr, {
+    address: addr,
+    nonce,
+    balance,
+    codeHash,
+    storageComplete: false,
+  })
+  overlay.codes.set(codeHash, { hash: codeHash, code })
+  overlay.codeOwners.set(codeHash, addr)
+}
+
+effect function fetchSlotIntoOverlay(
+  rpc: ReplayRpcClient,
+  meter: ReplayMeter.Shape,
+  overlay: ForkOverlay,
+  key: SlotKey,
+): void!(ForkUnavailable | StateForkError) {
+  const addr = key.address.toLowerCase()
+  const mapKey = `${addr}:${key.slot.toString(16)}`
+  if (overlay.storage.has(mapKey)) return
+  const raw = try rpcCall<unknown>(
+    rpc,
+    meter,
+    "eth_getStorageAt",
+    [addr, toSlotHex(key.slot), overlay.forkBlockHex],
+    false,
+  )
+  overlay.storage.set(mapKey, { address: addr, slot: key.slot, value: parseRpcQuantity(raw, 0n) })
+}
+
+effect function fetchBlockHashIntoOverlay(
+  rpc: ReplayRpcClient,
+  meter: ReplayMeter.Shape,
+  overlay: ForkOverlay,
+  blockNumber: bigint,
+): void!(ForkUnavailable | StateForkError) {
+  if (overlay.blockHashes.has(blockNumber)) return
+  const raw = try rpcCall<unknown>(
+    rpc,
+    meter,
+    "eth_getBlockByNumber",
+    [toHexQuantity(blockNumber), false],
+    false,
+  )
+  const parsed = parseBlockHeader(raw)
+  overlay.blockHashes.set(blockNumber, parsed?.hash ?? ZERO_HASH)
+}
+
+effect function hydrateMissing(
+  rpc: ReplayRpcClient,
+  meter: ReplayMeter.Shape,
+  overlay: ForkOverlay,
+  missing: CallMissing,
+): void!(ForkUnavailable | StateForkError) {
+  const tasks: Array<void!(ForkUnavailable | StateForkError)> = []
+  for (const addr of missing.accounts) {
+    if (!overlay.accounts.has(addr.toLowerCase())) {
+      tasks.push(fetchAccountIntoOverlay(rpc, meter, overlay, addr))
+    }
+  }
+  for (const slot of missing.storageSlots) {
+    const key = `${slot.address.toLowerCase()}:${slot.slot.toString(16)}`
+    if (!overlay.storage.has(key)) {
+      tasks.push(fetchSlotIntoOverlay(rpc, meter, overlay, slot))
+    }
+  }
+  for (const blockNum of missing.blockHashes) {
+    if (!overlay.blockHashes.has(blockNum)) {
+      tasks.push(fetchBlockHashIntoOverlay(rpc, meter, overlay, blockNum))
+    }
+  }
+  if (tasks.length > 0) {
+    try meter.add("fetchRounds", 1)
+    try Effect.all(tasks, { concurrency: "unbounded" })
+  }
+}
+
+function firstGuardedMissing(
+  missing: CallMissing,
+  codeOwners: ReadonlyMap<string, string>,
+  guardVersion: number,
+): string | undefined {
+  if (guardVersion < 1) return undefined
+  for (const addr of missing.accounts) {
+    if (isGuardedPrecompile(addr, guardVersion)) return addr
+  }
+  for (const slot of missing.storageSlots) {
+    if (isGuardedPrecompile(slot.address, guardVersion)) return slot.address
+  }
+  for (const codeHash of missing.codeHashes) {
+    const owner = codeOwners.get(codeHash.toLowerCase())
+    if (owner !== undefined && isGuardedPrecompile(owner, guardVersion)) return owner
+  }
+  return undefined
+}
+
+function missingKeys(missing: CallMissing): ReadonlyArray<string> {
+  const keys: Array<string> = []
+  for (const a of missing.accounts) keys.push(`account ${a.toLowerCase()}`)
+  for (const s of missing.storageSlots) keys.push(`slot ${s.address.toLowerCase()} ${s.slot.toString(16)}`)
+  for (const c of missing.codeHashes) keys.push(`code ${c.toLowerCase()}`)
+  for (const b of missing.blockHashes) keys.push(`block ${b.toString()}`)
+  return keys
+}
+
+effect function executeWithLazyHydration(
+  engine: CallEngine.Shape,
+  rpc: ReplayRpcClient,
+  meter: ReplayMeter.Shape,
+  overlay: ForkOverlay,
+  call: CallRequestInput,
+  guardVersion: number,
+): CallDoneOutcome!ForkReplayError {
+  const b20Engine = engineSupportsFeature(engine.info, FEATURE_B20)
+  if (call.kind !== "create" && call.kind !== "create2" && isGuardedPrecompile(call.to, guardVersion)) {
+    throw new UnsupportedPrecompile({ address: call.to, precompile: "b20" })
+  }
+
+  // Seed caller and target to save a roundtrip.
+  const seedAccounts = call.kind === "create" || call.kind === "create2" || call.to === call.caller
+    ? [call.caller]
+    : [call.caller, call.to]
+  try hydrateMissing(rpc, meter, overlay, {
+    accounts: seedAccounts,
+    storageSlots: [],
+    codeHashes: [],
+    blockHashes: [],
+  })
+
+  const limit = missingRoundLimit(call.gas)
+  const supplied = new Set<string>()
+  for (const a of seedAccounts) supplied.add(`account ${a.toLowerCase()}`)
+
+  let round = 0
+  while (true) {
+    try meter.add("engineRuns", 1)
+    const outcome = engine.execute(call, snapshotOverlay(overlay)) catch effect (err) => {
+      if (b20Engine && err._tag === "EngineRejected" && err.name === "unsupported") {
+        const refused = refusedB20Address(err.message)
+        if (refused !== undefined) {
+          throw new UnsupportedPrecompile({ address: refused, precompile: "b20" })
+        }
+      }
+      throw err
+    }
+
+    if (outcome._tag === "Done") {
+      return outcome
+    }
+
+    round += 1
+    try meter.add("missingRounds", 1)
+    const guarded = firstGuardedMissing(outcome, overlay.codeOwners, guardVersion)
+    if (guarded !== undefined) {
+      throw new UnsupportedPrecompile({ address: guarded, precompile: "b20" })
+    }
+
+    const keys = missingKeys(outcome)
+    if (keys.length === 0) {
+      throw new MissingStateLoop({ rounds: round, reason: "stalled", key: "empty" })
+    }
+    if (round > limit) {
+      throw new MissingStateLoop({ rounds: round, reason: "limit", key: keys[0]! })
+    }
+    let anyNew = false
+    for (const k of keys) {
+      if (!supplied.has(k)) {
+        supplied.add(k)
+        anyNew = true
+      }
+    }
+    if (!anyNew) {
+      throw new MissingStateLoop({ rounds: round, reason: "repeated", key: keys[0]! })
+    }
+
+    try hydrateMissing(rpc, meter, overlay, outcome)
+  }
+}
+
+// ── Public Replay Actions ────────────────────────────────────────────────────
+
+/**
+ * Simulate an EVM call (`eth_call`) against a forked block using lazy async `MISSING`-state
+ * hydration over `ReplayRpc` and `CallEngine`. Runs natively in Cloudflare Workers.
+ */
+export effect function forkSimulate(
+  params: ForkSimulateParams,
+): ForkSimulateResult!ForkReplayError!(CallEngine | ReplayRpc | ReplayMeter) {
+  const engine = try CallEngine
+  const rpc = try ReplayRpc
+  const meter = try ReplayMeter
+
+  const chainIdRaw = try rpcCall<unknown>(rpc, meter, "eth_chainId", [], true)
+  const chainId = parseRpcQuantity(chainIdRaw, 8453n)
+  const chainConfig = chainConfigForId(chainId)
+
+  const blockHex = toHexQuantity(params.blockNumber)
+  const rawBlock = try rpcCall<unknown>(rpc, meter, "eth_getBlockByNumber", [blockHex, false], true)
+  const block = parseBlockHeader(rawBlock)
+  if (block === undefined) {
+    throw new BlockNotFound({ block: blockHex, message: `Block ${params.blockNumber.toString()} not found` })
+  }
+
+  const rules = replayRulesAt(chainConfig, block.timestamp)
+  const b20Engine = engineSupportsFeature(engine.info, FEATURE_B20)
+  const guardVersion = rules.b20 && !b20Engine ? rules.b20Version : 0
+  const callMemory = engineSupportsFeature(engine.info, FEATURE_TRACE_CALL_MEMORY)
+
+  const from = (params.from ?? ZERO_ADDRESS).toLowerCase()
+  const to = params.to?.toLowerCase()
+  const dataHex = normalizeHex(params.data)
+  const dataBytes = hexToBytes(dataHex)
+  const value = params.value ?? 0n
+  const gasLimit = params.gas ?? block.gasLimit
+  const intrinsic = intrinsicGas(dataBytes, to === undefined, rules.isShanghai, 0, 0, 0)
+  const execGas = gasLimit > intrinsic ? gasLimit - intrinsic : 0n
+
+  const overlay = makeOverlay(block.number)
+  overlay.blockHashes.set(block.number, block.hash)
+
+  // Ensure caller can pay `value` during simulation if not specified? Keep real fork balance matching eth_call semantics.
+  const callInput: CallRequestInput = {
+    kind: to === undefined ? "create" : "call",
+    caller: from,
+    to: to ?? ZERO_ADDRESS,
+    value,
+    gas: execGas,
+    input: dataHex,
+    salt: 0n,
+    accessList: [],
+    env: {
+      hardfork: rules.evmFork,
+      p256Verify: rules.p256Verify,
+      b20: b20Engine ? rules.b20Version : 0,
+      chainId,
+      blockNumber: block.number,
+      timestamp: block.timestamp,
+      blockGasLimit: block.gasLimit,
+      coinbase: block.coinbase,
+      prevRandao: block.prevRandao,
+      baseFee: block.baseFee,
+      blobBaseFee: block.blobBaseFee,
+      origin: from,
+      gasPrice: block.baseFee,
+      blobHashes: [],
+    },
+    trace: params.trace === true
+      ? {
+        memory: !callMemory,
+        callMemory,
+        stack: true,
+        limit: DEFAULT_TRACE_LIMIT,
+      }
+      : undefined,
+  }
+
+  const done = try executeWithLazyHydration(engine, rpc, meter, overlay, callInput, guardVersion)
+  const outputBytes = hexToBytes(done.output)
+  const totalGasUsed = intrinsic + done.gasUsed
+  const revertReason = done.status === "revert" ? decodeErrorStringRevert(outputBytes) : undefined
+  const logs: ReadonlyArray<ForkExecutionLog> = done.logs.map((l) => ({
+    address: l.address.toLowerCase(),
+    topics: l.topics.map((t) => t.toLowerCase()),
+    data: hexToBytes(l.data),
+  }))
+
+  const trace = params.trace === true && done.trace !== undefined
+    ? buildCallFrameTree(
+      {
+        from,
+        to,
+        value,
+        gasLimit,
+        data: dataBytes,
+        status: done.status,
+        haltReason: done.haltReason === "none" ? undefined : done.haltReason,
+        gasUsed: totalGasUsed,
+        output: outputBytes,
+        createdAddress: done.createdAddress,
+        steps: done.trace.steps,
+      },
+      { withLog: true },
+    )
+    : undefined
+
+  return {
+    status: done.status,
+    output: outputBytes,
+    gasUsed: totalGasUsed,
+    logs,
+    createdAddress: done.createdAddress,
+    revertReason,
+    trace,
+    stats: try meter.read(),
+  }
+}
+
+/**
+ * Replay a block from its parent state (`blockNumber - 1`) and return the `callTracer`
+ * `CallFrame` tree for `txHash`. Supports OP Stack `0x7e` deposit transactions and Base forks.
+ */
+export effect function forkTraceTransaction(
+  txHash: string,
+  blockNumber: bigint,
+): ForkTraceResult!ForkReplayError!(CallEngine | ReplayRpc | ReplayMeter) {
+  if (blockNumber <= 0n) {
+    throw new InvalidReplayInput({ field: "blockNumber", message: "genesis has no transactions to trace" })
+  }
+  const engine = try CallEngine
+  const rpc = try ReplayRpc
+  const meter = try ReplayMeter
+  const targetHash = txHash.toLowerCase()
+
+  const chainIdRaw = try rpcCall<unknown>(rpc, meter, "eth_chainId", [], true)
+  const chainId = parseRpcQuantity(chainIdRaw, 8453n)
+  const chainConfig = chainConfigForId(chainId)
+
+  const parentNumber = blockNumber - 1n
+  const [rawParent, rawBlock] = try.all [
+    rpcCall<unknown>(rpc, meter, "eth_getBlockByNumber", [toHexQuantity(parentNumber), false], true),
+    rpcCall<unknown>(rpc, meter, "eth_getBlockByNumber", [toHexQuantity(blockNumber), true], true),
+  ]
+
+  const parentBlock = parseBlockHeader(rawParent)
+  if (parentBlock === undefined) {
+    throw new BlockNotFound({
+      block: toHexQuantity(parentNumber),
+      message: `Parent block ${parentNumber.toString()} not found`,
+    })
+  }
+  const block = parseBlockHeader(rawBlock)
+  if (block === undefined) {
+    throw new BlockNotFound({ block: toHexQuantity(blockNumber), message: `Block ${blockNumber.toString()} not found` })
+  }
+
+  const targetIndex = block.transactions.findIndex((t) => t.hash === targetHash)
+  if (targetIndex < 0) {
+    throw new TransactionNotFound({
+      hash: targetHash,
+      message: `Transaction ${targetHash} not found in block ${blockNumber.toString()}`,
+    })
+  }
+
+  const rules = replayRulesAt(chainConfig, block.timestamp)
+  const b20Engine = engineSupportsFeature(engine.info, FEATURE_B20)
+  const guardVersion = rules.b20 && !b20Engine ? rules.b20Version : 0
+  const callMemory = engineSupportsFeature(engine.info, FEATURE_TRACE_CALL_MEMORY)
+
+  const overlay = makeOverlay(parentNumber)
+  overlay.blockHashes.set(parentNumber, parentBlock.hash)
+
+  for (let i = 0; i <= targetIndex; i++) {
+    const tx = block.transactions[i]!
+    const isTarget = i === targetIndex
+    const isDeposit = tx.type === 0x7e
+    const dataBytes = hexToBytes(tx.input)
+
+    // Ensure sender account is loaded and apply pre-execution state transitions.
+    try fetchAccountIntoOverlay(rpc, meter, overlay, tx.from)
+    const sender = overlay.accounts.get(tx.from)!
+
+    if (isDeposit) {
+      const mint = tx.mint ?? 0n
+      if (mint > 0n) {
+        overlay.accounts.set(tx.from, { ...sender, balance: sender.balance + mint })
+      }
+    }
+
+    const gasPrice = isDeposit
+      ? 0n
+      : effectiveGasPrice(block.baseFee, tx.gasPrice, tx.maxFeePerGas, tx.maxPriorityFeePerGas)
+
+    const alSlots = tx.accessList.reduce((acc, item) => acc + item.storageKeys.length, 0)
+    const intrinsic = intrinsicGas(
+      dataBytes,
+      tx.to === undefined,
+      rules.isShanghai,
+      tx.accessList.length,
+      alSlots,
+      tx.authorizationCount,
+    )
+    const execGas = tx.gas > intrinsic ? tx.gas - intrinsic : 0n
+
+    // Pre-debit max gas cost and bump sender nonce.
+    const currentSender = overlay.accounts.get(tx.from)!
+    const maxGasCost = isDeposit ? 0n : tx.gas * gasPrice
+    const nextBalance = currentSender.balance >= maxGasCost ? currentSender.balance - maxGasCost : 0n
+    overlay.accounts.set(tx.from, {
+      ...currentSender,
+      nonce: currentSender.nonce + 1n,
+      balance: nextBalance,
+    })
+
+    const callInput: CallRequestInput = {
+      kind: tx.to === undefined ? "create" : "call",
+      caller: tx.from,
+      to: tx.to ?? ZERO_ADDRESS,
+      value: tx.value,
+      gas: execGas,
+      input: tx.input,
+      salt: 0n,
+      accessList: tx.accessList,
+      env: {
+        hardfork: rules.evmFork,
+        p256Verify: rules.p256Verify,
+        b20: b20Engine ? rules.b20Version : 0,
+        chainId,
+        blockNumber: block.number,
+        timestamp: block.timestamp,
+        blockGasLimit: block.gasLimit,
+        coinbase: block.coinbase,
+        prevRandao: block.prevRandao,
+        baseFee: block.baseFee,
+        blobBaseFee: block.blobBaseFee,
+        origin: tx.from,
+        gasPrice,
+        blobHashes: tx.blobVersionedHashes,
+      },
+      trace: isTarget
+        ? {
+          memory: !callMemory,
+          callMemory,
+          stack: true,
+          limit: DEFAULT_TRACE_LIMIT,
+        }
+        : undefined,
+    }
+
+    const done = try executeWithLazyHydration(engine, rpc, meter, overlay, callInput, guardVersion)
+
+    if (done.status === "success") {
+      applyDiffToOverlay(overlay, done)
+    }
+
+    // Refund unused gas for non-deposit transactions.
+    const totalGasUsed = intrinsic + done.gasUsed
+    if (!isDeposit && gasPrice > 0n) {
+      const refunded = tx.gas > totalGasUsed ? (tx.gas - totalGasUsed) * gasPrice : 0n
+      if (refunded > 0n) {
+        const postSender = overlay.accounts.get(tx.from)
+        if (postSender !== undefined) {
+          overlay.accounts.set(tx.from, { ...postSender, balance: postSender.balance + refunded })
+        }
+      }
+    }
+
+    if (isTarget) {
+      const outputBytes = hexToBytes(done.output)
+      const frame = buildCallFrameTree(
+        {
+          from: tx.from,
+          to: tx.to,
+          value: tx.value,
+          gasLimit: tx.gas,
+          data: dataBytes,
+          status: done.status,
+          haltReason: done.haltReason === "none" ? undefined : done.haltReason,
+          gasUsed: totalGasUsed,
+          output: outputBytes,
+          createdAddress: done.createdAddress,
+          steps: done.trace?.steps ?? [],
+        },
+        { withLog: true },
+      )
+      return {
+        frame,
+        stats: try meter.read(),
+      }
+    }
+  }
+
+  throw new TransactionNotFound({
+    hash: targetHash,
+    message: `Transaction ${targetHash} not found in block ${blockNumber.toString()}`,
+  })
+}

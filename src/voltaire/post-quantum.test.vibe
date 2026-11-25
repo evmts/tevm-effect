@@ -1,0 +1,154 @@
+import { assert, describe, it } from "@effect/vitest"
+import { AnvilCommon, Signer, TevmCoreLive } from "../index.vibe"
+import { ZevmBackendMemory } from "../testing/index.vibe"
+import type { Hex } from "../types.vibe"
+import { PostQuantumCrypto, PostQuantumCryptoLive, SignerLeanSphincs, SignerMlDsa } from "./index.vibe"
+
+const TestCore = Layer.provideMerge(TevmCoreLive, Layer.merge(AnvilCommon, ZevmBackendMemory))
+
+describe("PostQuantumCrypto & PQ Signer Layers", () => {
+  it.effect("signs and verifies ML-DSA-44, ML-KEM-768, LeanSphincs, and EIP-8141 FrameTransaction", effect () => {
+    provide PostQuantumCryptoLive {
+      const pq = try PostQuantumCrypto
+      const msg = new TextEncoder().encode("tevm-effect post-quantum hegota")
+
+      const mldsa = try pq.mlDsaKeygen("44")
+      const sig = try pq.mlDsaSign("44", msg, mldsa.secretKey)
+      const ok = try pq.mlDsaVerify("44", sig, msg, mldsa.publicKey)
+      const bad = try pq.mlDsaVerify("44", sig, new Uint8Array([1, 2, 3]), mldsa.publicKey)
+      const mldsaAddr = try pq.mlDsaDeriveAddress("44", mldsa.publicKey)
+      try Effect.try(() => {
+        assert.strictEqual(ok, true)
+        assert.strictEqual(bad, false)
+        assert.match(mldsaAddr, /^0x[0-9a-f]{40}$/)
+      })
+
+      const kem = try pq.mlKemKeygen("768")
+      const enc = try pq.mlKemEncapsulate("768", kem.publicKey)
+      const dec = try pq.mlKemDecapsulate("768", enc.cipherText, kem.secretKey)
+      try Effect.try(() => assert.deepStrictEqual(dec, enc.sharedSecret))
+
+      const seed = new Uint8Array(48)
+      for (let i = 0; i < 48; i++) seed[i] = (i * 11 + 5) & 0xff
+      const sphincs = try pq.leanSphincsKeygen(seed, "128f")
+      const sSig = try pq.leanSphincsSign(msg, sphincs.secretKey, "128f")
+      const sOk = try pq.leanSphincsVerify(sSig, msg, sphincs.publicKey, "128f")
+      const sphincsAddr = try pq.leanSphincsDeriveAddress(sphincs.publicKey)
+      try Effect.try(() => {
+        assert.strictEqual(sOk, true)
+        assert.match(sphincsAddr, /^0x[0-9a-f]{40}$/)
+      })
+
+      const builtA = try pq.buildFrameTransaction({
+        chainId: 1n,
+        nonceKey: 9n,
+        nonce: 2n,
+        sender: sphincsAddr,
+        maxPriorityFeePerGas: 1_000_000_000n,
+        maxFeePerGas: 20_000_000_000n,
+        frames: [
+          { mode: "verify", target: sphincsAddr, gasLimit: 500_000n, data: sSig },
+          { mode: "sender", target: mldsaAddr, gasLimit: 100_000n, data: new Uint8Array([0xab, 0xcd]) },
+        ],
+      })
+      const builtB = try pq.buildFrameTransaction({
+        chainId: 1n,
+        nonceKey: 9n,
+        nonce: 2n,
+        sender: sphincsAddr,
+        maxPriorityFeePerGas: 1_000_000_000n,
+        maxFeePerGas: 20_000_000_000n,
+        frames: [
+          { mode: "verify", target: sphincsAddr, gasLimit: 500_000n, data: new Uint8Array([1, 2, 3]) },
+          { mode: "sender", target: mldsaAddr, gasLimit: 100_000n, data: new Uint8Array([0xab, 0xcd]) },
+        ],
+      })
+      try Effect.try(() => {
+        assert.strictEqual(builtA.serialized[0], 0x06)
+        assert.strictEqual(builtA.signingHash, builtB.signingHash)
+      })
+
+      const canonical = try pq.buildFrameTransaction({
+        chainId: 1n,
+        nonceKey: 7n,
+        nonce: 0n,
+        sender: "0x0000000000000000000000000000000000001111",
+        maxPriorityFeePerGas: 1n,
+        maxFeePerGas: 10n,
+        frames: [
+          {
+            mode: "verify",
+            target: "0x0000000000000000000000000000000000001111",
+            gasLimit: 100_000n,
+            data: new TextEncoder().encode("pq-sig-payload"),
+          },
+          {
+            mode: "sender",
+            target: "0x0000000000000000000000000000000000002222",
+            gasLimit: 100_000n,
+            data: new Uint8Array(),
+          },
+        ],
+        claims: [
+          {
+            scheme: 1,
+            dataHash: `0x${"aa".repeat(32)}` as Hex,
+            vkHash: `0x${"bb".repeat(32)}` as Hex,
+          },
+        ],
+      })
+      try Effect.try(() => {
+        assert.strictEqual(canonical.signingHash, "0xd5d92588038a545d09e38fecd70e98a0702672608c4184c2fbac24122d4160c1")
+      })
+    }
+  })
+
+  it.effect("SignerMlDsa and SignerLeanSphincs provide Signer with local PQ signing", effect () => {
+    provide PostQuantumCryptoLive {
+      const pq = try PostQuantumCrypto
+      const kp = try pq.mlDsaKeygen("44")
+      const expectedAddr = try pq.mlDsaDeriveAddress("44", kp.publicKey)
+
+      const mldsaLayer = Layer.provide(SignerMlDsa("44", kp.secretKey), TestCore)
+      provide mldsaLayer {
+        const signer = try Signer
+        const sigHex = try signer.signMessage("0xdeadbeef" as Hex)
+        const rawTx = try signer.signTransaction({
+          to: "0x0000000000000000000000000000000000002222",
+          chainId: 1n,
+          nonce: 0n,
+          gas: 100_000n,
+          maxFeePerGas: 10n,
+          maxPriorityFeePerGas: 1n,
+        })
+        try Effect.try(() => {
+          assert.strictEqual(signer.address, expectedAddr)
+          assert.strictEqual(sigHex.startsWith("0x"), true)
+          assert.strictEqual(sigHex.length, 2 + 2420 * 2)
+          assert.strictEqual(rawTx.startsWith("0x06"), true)
+        })
+      }
+
+      const seed = new Uint8Array(48).fill(0x2a)
+      const sphincsLayer = Layer.provide(SignerLeanSphincs(seed, "128f"), TestCore)
+      provide sphincsLayer {
+        const signer = try Signer
+        const sigHex = try signer.signMessage("0xcafebabe" as Hex)
+        const rawTx = try signer.signTransaction({
+          to: "0x0000000000000000000000000000000000002222",
+          chainId: 1n,
+          nonce: 0n,
+          gas: 100_000n,
+          maxFeePerGas: 10n,
+          maxPriorityFeePerGas: 1n,
+        })
+        try Effect.try(() => {
+          assert.match(signer.address, /^0x[0-9a-f]{40}$/)
+          assert.strictEqual(sigHex.startsWith("0x"), true)
+          assert.strictEqual(sigHex.length, 2 + 17088 * 2)
+          assert.strictEqual(rawTx.startsWith("0x06"), true)
+        })
+      }
+    }
+  })
+})

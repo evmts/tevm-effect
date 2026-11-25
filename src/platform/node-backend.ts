@@ -3,6 +3,7 @@
 
 import { existsSync } from "node:fs"
 import { createRequire } from "node:module"
+import { dirname, resolve } from "node:path"
 import { pathToFileURL } from "node:url"
 
 export interface RawZevmNativeNode {
@@ -74,6 +75,12 @@ export async function loadZevmModule(options: NodeZevmBackendOptions = {}): Prom
   if (explicitPath !== undefined && explicitPath.length > 0) {
     if (!existsSync(explicitPath)) {
       throw new Error(`ZEVM module not found at "${explicitPath}"`)
+    }
+    if (process.env["ZEVM_NATIVE_PATH"] === undefined) {
+      const siblingNative = resolve(dirname(explicitPath), "..", "..", "..", "zig-out", "npm", "native", "zevm.node")
+      if (existsSync(siblingNative)) {
+        process.env["ZEVM_NATIVE_PATH"] = siblingNative
+      }
     }
     const mod = (await import(pathToFileURL(explicitPath).href)) as Partial<RawZevmModule>
     assertValidZevmModule(mod, explicitPath)

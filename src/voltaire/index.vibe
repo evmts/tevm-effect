@@ -402,3 +402,5 @@ export function SignerLocalVoltaire(privateKeyHex: Hex) {
     },
   )
 }
+
+export * from "./post-quantum.vibe"

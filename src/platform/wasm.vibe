@@ -1,0 +1,89 @@
+// Platform-agnostic WebAssembly ZevmBackend Layer for Cloudflare Workers, Browsers, and Node.js.
+// Zero node:* imports.
+
+import { ZevmBindingError } from "../errors.vibe"
+import {
+  type LightClientConfig,
+  type NativeNodeConfig,
+  ZevmBackend,
+  type ZevmLightClientHandle,
+  type ZevmNodeHandle,
+} from "../services/backend.vibe"
+import { instantiateWasmZevmNode, resolveWasmModule, type WasmZevmBackendOptions } from "./wasm-backend.ts"
+
+export type { WasmZevmBackendOptions }
+
+function errorMessage(cause: unknown): string {
+  return cause instanceof Error ? cause.message : String(cause)
+}
+
+/**
+ * WebAssembly `ZevmBackend` Layer backed by `@evmts/zevm`'s browser/WASI reactor.
+ * Accepts a precompiled `WebAssembly.Module` (Cloudflare Workers), raw bytes, or a URL.
+ */
+export function ZevmBackendWasm(
+  options: WasmZevmBackendOptions,
+): Layer.Layer<ZevmBackend, ZevmBindingError> {
+  return Layer.effect(
+    ZevmBackend,
+    effect {
+      const module = try tryPromise({
+        try: () => resolveWasmModule(options),
+        catch: (cause) =>
+          new ZevmBindingError({
+            reason: `Failed to load ZEVM WASM module: ${errorMessage(cause)}`,
+            cause,
+          }),
+      })
+
+      return ZevmBackend.of({
+        name: "zevm-wasm",
+
+        version: () => Effect.succeed("wasm"),
+
+        abiVersion: () => Effect.succeed(1),
+
+        createNode: (config: NativeNodeConfig) =>
+          acquireRelease(
+            tryPromise({
+              try: () => instantiateWasmZevmNode(module, config.chainId ?? 31337),
+              catch: (cause) =>
+                new ZevmBindingError({
+                  reason: `Failed to initialize ZEVM WASM node: ${errorMessage(cause)}`,
+                  cause,
+                }),
+            }),
+            (raw) =>
+              Effect.sync(() => {
+                raw.close()
+              }),
+          ).pipe(
+            Effect.map(
+              (raw): ZevmNodeHandle => ({
+                rpc: (rawJson: string) =>
+                  Effect.try({
+                    try: () => raw.rpc(rawJson),
+                    catch: (cause) =>
+                      new ZevmBindingError({
+                        reason: `ZEVM WASM RPC failed: ${errorMessage(cause)}`,
+                        cause,
+                      }),
+                  }),
+                close: () =>
+                  Effect.sync(() => {
+                    raw.close()
+                  }),
+              }),
+            ),
+          ),
+
+        createLightClient: (_config: LightClientConfig): ZevmLightClientHandle!ZevmBindingError!Scope.Scope =>
+          fail(
+            new ZevmBindingError({
+              reason: "Light client is not supported on the WebAssembly backend",
+            }),
+          ),
+      })
+    },
+  )
+}

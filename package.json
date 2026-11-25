@@ -29,22 +29,30 @@
   "types": "./dist/index.d.ts",
   "exports": {
     ".": {
-      "vibelang-source": "./src/index.vibe",
       "types": "./dist/index.d.ts",
       "import": "./dist/index.js"
     },
     "./platform/node": {
-      "vibelang-source": "./src/platform/node.vibe",
       "types": "./dist/platform/node.d.ts",
       "import": "./dist/platform/node.js"
     },
+    "./platform/wasm": {
+      "types": "./dist/platform/wasm.d.ts",
+      "import": "./dist/platform/wasm.js"
+    },
+    "./replay": {
+      "types": "./dist/replay/index.d.ts",
+      "import": "./dist/replay/index.js"
+    },
+    "./zevm-call.wasm": {
+      "types": "./wasm/zevm-call.wasm.d.ts",
+      "default": "./wasm/zevm-call.wasm"
+    },
     "./testing": {
-      "vibelang-source": "./src/testing/index.vibe",
       "types": "./dist/testing/index.d.ts",
       "import": "./dist/testing/index.js"
     },
     "./voltaire": {
-      "vibelang-source": "./src/voltaire/index.vibe",
       "types": "./dist/voltaire/index.d.ts",
       "import": "./dist/voltaire/index.js"
     },
@@ -53,6 +61,7 @@
   "files": [
     "dist",
     "src",
+    "wasm",
     "README.md",
     "LICENSE"
   ],
@@ -67,6 +76,7 @@
     "check": "vibelang format --check && vibelang lint -p tsconfig.test.json && vitest run"
   },
   "dependencies": {
+    "@noble/post-quantum": "^0.7.1",
     "effect": "4.1.1",
     "vibelang-runtime": "0.0.13"
   },
