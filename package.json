@@ -56,6 +56,27 @@
     "README.md",
     "LICENSE"
   ],
+  "publishConfig": {
+    "exports": {
+      ".": {
+        "types": "./dist/index.d.ts",
+        "import": "./dist/index.js"
+      },
+      "./platform/node": {
+        "types": "./dist/platform/node.d.ts",
+        "import": "./dist/platform/node.js"
+      },
+      "./testing": {
+        "types": "./dist/testing/index.d.ts",
+        "import": "./dist/testing/index.js"
+      },
+      "./voltaire": {
+        "types": "./dist/voltaire/index.d.ts",
+        "import": "./dist/voltaire/index.js"
+      },
+      "./package.json": "./package.json"
+    }
+  },
   "scripts": {
     "build": "vibelang",
     "typecheck": "vibelang --noEmit -p tsconfig.test.json",
