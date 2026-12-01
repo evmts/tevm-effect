@@ -3,9 +3,9 @@
 //   - `withTransportRateLimit`: Clock-based sliding-window rate limiter (TestClock-friendly)
 //   - `withTransportHooks`: structured onRequest / onResponse / onError telemetry hooks
 
+import { InvalidConfigError, type TransportError } from "../errors.vibe"
 import { stringifyJson } from "../hex.vibe"
 import { Transport } from "./transport.vibe"
-import type { TransportError } from "../errors.vibe"
 
 const CACHEABLE_METHODS = new Set<string>([
   "eth_chainId",
@@ -41,7 +41,8 @@ export interface TransportCacheOptions {
  * cache entries when mutating methods (`zevm_*`, `eth_send*`, etc.) execute.
  */
 export function withTransportCache(options: TransportCacheOptions = {}) {
-  const maxEntries = options.maxEntries ?? 512
+  const rawMax = options.maxEntries ?? 512
+  const maxEntries = Number.isFinite(rawMax) ? Math.max(1, Math.trunc(rawMax)) : 512
   const allowed = new Set<string>(CACHEABLE_METHODS)
   if (options.extraMethods !== undefined) {
     for (const m of options.extraMethods) allowed.add(m)
@@ -109,15 +110,33 @@ export interface TransportRateLimitOptions {
  * Suspends excess callers with `sleep` until capacity frees up — deterministic under `TestClock`!
  */
 export function withTransportRateLimit(options: TransportRateLimitOptions) {
-  const windowMs = match (Duration.fromInput(options.window)) {
-    when Option.Some(let duration): Duration.toMillis(duration);
-    default: 0;
-  }
-  const limit = Math.max(1, Math.trunc(options.maxRequests))
-
   return Layer.effect(
     Transport,
     effect {
+      const parsedWindow = Duration.fromInput(options.window)
+      if (Option.isNone(parsedWindow)) {
+        throw new InvalidConfigError({
+          field: "window",
+          value: options.window,
+          reason: "window must be a valid finite positive Duration",
+        })
+      }
+      const windowMs = Duration.toMillis(parsedWindow.value)
+      if (!Number.isFinite(windowMs) || windowMs <= 0) {
+        throw new InvalidConfigError({
+          field: "window",
+          value: options.window,
+          reason: "window must be a finite positive Duration",
+        })
+      }
+      if (!Number.isFinite(options.maxRequests) || Math.trunc(options.maxRequests) < 1) {
+        throw new InvalidConfigError({
+          field: "maxRequests",
+          value: options.maxRequests,
+          reason: "maxRequests must be a finite number >= 1",
+        })
+      }
+      const limit = Math.trunc(options.maxRequests)
       const inner = try Transport
       const lock = try Semaphore.make(1)
       const timestampsRef = try Ref.make<readonly number[]>([])

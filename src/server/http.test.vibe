@@ -62,6 +62,22 @@ describe("Platform-Agnostic Effect HTTP JSON-RPC Server", () => {
         try Effect.try(() => assert.strictEqual(badContentType.status, 415))
       }
 
+      // Spoofed prefix Content-Type -> 415; charset parameter -> 200
+      provide HttpServerRequest.HttpServerRequest = jsonPost(
+        '{"jsonrpc":"2.0","id":1,"method":"eth_chainId"}',
+        "application/json-evil",
+      ) {
+        const spoofedType = try app
+        try Effect.try(() => assert.strictEqual(spoofedType.status, 415))
+      }
+      provide HttpServerRequest.HttpServerRequest = jsonPost(
+        '{"jsonrpc":"2.0","id":1,"method":"eth_chainId"}',
+        "application/json; charset=utf-8",
+      ) {
+        const charsetType = try app
+        try Effect.try(() => assert.strictEqual(charsetType.status, 200))
+      }
+
       // Body exceeding maxBodySize -> 413
       const hugeBody = `{"jsonrpc":"2.0","id":1,"method":"eth_chainId","pad":"${"".padStart(600, "a")}"}`
       provide HttpServerRequest.HttpServerRequest = jsonPost(hugeBody) {
