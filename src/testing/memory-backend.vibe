@@ -38,7 +38,9 @@ export const DEFAULT_DEV_ACCOUNTS: readonly Address[] = [
 ]
 
 const ZERO_HASH: Hash32 = "0x0000000000000000000000000000000000000000000000000000000000000000"
-const ZERO_BLOOM: Hex = `0x${"0".repeat(512)}` as Hex
+const PARSE_ERROR_RESPONSE = `{"jsonrpc":"2.0","id":null,"error":{"code":-32700,"message":"Parse error"}}`
+const INVALID_REQUEST_RESPONSE = `{"jsonrpc":"2.0","id":null,"error":{"code":-32600,"message":"Invalid Request"}}`
+const ZERO_BLOOM: Hex = `0x${"".padStart(512, "0")}` as Hex
 
 function deterministicHash(seed: string): Hash32 {
   let h1 = 0x811c9dc5n
@@ -49,7 +51,7 @@ function deterministicHash(seed: string): Hash32 {
     h2 = ((h2 ^ c) * 0x100000001b3n) & 0xffffffffffffffffn
   }
   const part = `${h1.toString(16).padStart(8, "0")}${h2.toString(16).padStart(16, "0")}`
-  return `0x${part.repeat(3).slice(0, 64)}` as Hash32
+  return `0x${`${part}${part}${part}`.slice(0, 64)}` as Hash32
 }
 
 interface MutableAccount {
@@ -727,19 +729,11 @@ export const ZevmBackendMemory = Layer.succeed(ZevmBackend, {
         }
         const parsed = (parseJson(rawJson)) catch () => undefined
         if (parsed === undefined) {
-          return JSON.stringify({
-            jsonrpc: "2.0",
-            id: null,
-            error: { code: -32700, message: "Parse error" },
-          })
+          return PARSE_ERROR_RESPONSE
         }
         if (Array.isArray(parsed)) {
           if (parsed.length === 0) {
-            return JSON.stringify({
-              jsonrpc: "2.0",
-              id: null,
-              error: { code: -32600, message: "Invalid Request" },
-            })
+            return INVALID_REQUEST_RESPONSE
           }
           const responses: unknown[] = []
           for (const item of parsed) {

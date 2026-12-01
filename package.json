@@ -68,7 +68,7 @@
   },
   "dependencies": {
     "effect": "4.1.1",
-    "vibelang-runtime": "0.0.13"
+    "vibelang-runtime": "0.0.15"
   },
   "peerDependencies": {
     "@effect/platform-node": "4.1.1",
@@ -94,8 +94,8 @@
     "@smthrs/targets": "1.0.0-rc.18",
     "@tevm/voltaire": "^0.4.0",
     "@types/node": "^22.15.0",
-    "vibelang": "0.0.13",
-    "vibelang-vite": "0.0.13",
+    "vibelang": "0.0.15",
+    "vibelang-vite": "0.0.15",
     "vite": "8.3.5",
     "vitest": "5.1.0"
   },
