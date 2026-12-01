@@ -216,6 +216,22 @@ describe("Transport Decorators (Cache, RateLimit, Hooks)", () => {
     }
   })
 
+  it.effect("rejects invalid rate limit window or maxRequests with InvalidConfigError", effect () => {
+    const mock = testTransport(effect () => "0x1")
+    const badInputs: readonly { readonly maxRequests: number; readonly window: Duration.Input }[] = [
+      { maxRequests: 2, window: "not-a-duration" as Duration.Input },
+      { maxRequests: 2, window: "0 millis" },
+      { maxRequests: 2, window: Duration.infinity },
+      { maxRequests: 0, window: "100 millis" },
+      { maxRequests: Number.NaN, window: "100 millis" },
+    ]
+    for (const bad of badInputs) {
+      const layer = Layer.provide(withTransportRateLimit(bad), mock)
+      const tag = Effect.provide(getChainId(), layer) catch (e) => e._tag
+      try Effect.try(() => assert.strictEqual(tag, "InvalidConfigError"))
+    }
+  })
+
   it.effect("invokes onRequest and onResponse telemetry hooks", effect () => {
     const seen: string[] = []
     const hooked = Layer.provide(

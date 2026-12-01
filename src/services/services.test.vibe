@@ -21,6 +21,7 @@ import {
   StateStorageFileSystem,
   testTransport,
   tevmGetAccount,
+  tevmMetadata,
   tevmSetBalance,
   TevmCoreLive,
   TevmEngineLayer,
@@ -114,14 +115,18 @@ describe("Evm service & PubSub EngineEvent stream", () => {
     const Forked = Layer.provideMerge(
       TevmCoreLive,
       Layer.merge(
-        makeCommonLayer({ chainId: 1, fork: { url: "https://rpc.invalid" } }),
+        makeCommonLayer({ chainId: 1, fork: { url: "https://rpc.invalid", blockNumber: 19_000_000n } }),
         Layer.provide(SpyBackend, ZevmBackendMemory),
       ),
     )
     provide Forked {
       const chainId = try getChainId()
+      const meta = try tevmMetadata()
       try Effect.try(() => assert.deepStrictEqual(created, [undefined]))
       try Effect.try(() => assert.strictEqual(chainId, 1n))
+      try Effect.try(() => assert.strictEqual(meta.forking, true))
+      try Effect.try(() => assert.strictEqual(meta.forkUrl, "https://rpc.invalid"))
+      try Effect.try(() => assert.strictEqual(meta.forkBlockNumber, "0x121eac0"))
     }
   })
 

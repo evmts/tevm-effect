@@ -121,14 +121,21 @@ export const EvmLive = Layer.effect(
         })
       }
 
-      const decoded = (try parseJson(rawResponse)) as JsonRpcEnvelope<T>
-      if (decoded !== null && typeof decoded === "object" && "error" in decoded) {
-        const rpcErr = classifyRpcError(method, decoded.error)
+      const decoded = try parseJson(rawResponse)
+      if (decoded === null || typeof decoded !== "object" || Array.isArray(decoded)) {
+        throw new JsonRpcParseError({
+          message: `Expected JSON-RPC response object for method "${method}"`,
+          raw: rawResponse,
+        })
+      }
+      const envelope = decoded as JsonRpcEnvelope<T>
+      if ("error" in envelope) {
+        const rpcErr = classifyRpcError(method, envelope.error)
         try PubSub.publish(eventBus, EngineEvent.RpcFailure({ method, error: rpcErr }))
         throw rpcErr
       }
 
-      const result = decoded.result
+      const result = envelope.result
       try PubSub.publish(eventBus, EngineEvent.Response({ method, result }))
       return result
     }
@@ -201,7 +208,11 @@ export const EvmLive = Layer.effect(
         }
         const outcomes: EvmBatchOutcome[] = []
         for (let i = 0; i < parsed.length; i++) {
-          const item = parsed[i] as JsonRpcEnvelope<unknown>
+          const entry = parsed[i]
+          if (entry === null || typeof entry !== "object" || Array.isArray(entry)) {
+            throw new JsonRpcParseError({ message: "Expected JSON-RPC response object in batch", raw })
+          }
+          const item = entry as JsonRpcEnvelope<unknown>
           const method = calls[i]?.method ?? "batch"
           if ("error" in item) {
             outcomes.push({
