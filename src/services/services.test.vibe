@@ -32,6 +32,7 @@ import {
   withTransportLogging,
   withTransportRetry,
   withTransportTimeout,
+  ZevmBackend,
   ZevmBackendFromTransport,
 } from "../index.vibe"
 import { DEFAULT_DEV_ACCOUNTS, ZevmBackendMemory } from "../testing/index.vibe"
@@ -95,6 +96,35 @@ describe("Typed RPC Error Classification", () => {
 })
 
 describe("Evm service & PubSub EngineEvent stream", () => {
+  it.effect("creates a forked node on the backend default chain, then applies the chain ID", effect () => {
+    const created: Array<number | undefined> = []
+    const SpyBackend = Layer.effect(
+      ZevmBackend,
+      effect {
+        const inner = try ZevmBackend
+        return {
+          ...inner,
+          createNode: (config) => {
+            created.push(config.chainId)
+            return inner.createNode(config)
+          },
+        }
+      },
+    )
+    const Forked = Layer.provideMerge(
+      TevmCoreLive,
+      Layer.merge(
+        makeCommonLayer({ chainId: 1, fork: { url: "https://rpc.invalid" } }),
+        Layer.provide(SpyBackend, ZevmBackendMemory),
+      ),
+    )
+    provide Forked {
+      const chainId = try getChainId()
+      try Effect.try(() => assert.deepStrictEqual(created, [undefined]))
+      try Effect.try(() => assert.strictEqual(chainId, 1n))
+    }
+  })
+
   it.effect("executes serialized RPC, batches, and broadcasts EngineEvents", effect () => {
     provide MemoryTevm {
       const evm = try Evm

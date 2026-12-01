@@ -62,10 +62,15 @@ export const EvmLive = Layer.effect(
     const common = try Common
     const backend = try ZevmBackend
 
-    const handle = try backend.createNode({
-      chainId: common.chainId,
-      hardfork: common.hardfork,
-    })
+    // A forked node is created on the backend's default chain and takes its chain ID
+    // after the fork is attached. ZEVM resolves the hardfork from (chain ID, block number)
+    // and a fresh node sits at block 0, so creating it as chain 1 would execute forked
+    // mainnet state under Frontier rules and revert on any post-Frontier opcode.
+    const handle = try backend.createNode(
+      common.fork === undefined
+        ? { chainId: common.chainId, hardfork: common.hardfork }
+        : { hardfork: common.hardfork },
+    )
 
     const lock = try Semaphore.make(1)
     const nextIdRef = try Ref.make(0)
@@ -137,6 +142,7 @@ export const EvmLive = Layer.effect(
         forkPayload["blockNumber"] = toQuantityHex(common.fork.blockNumber)
       }
       try executeOne("zevm_reset", [forkPayload])
+      try executeOne("zevm_setChainId", [toQuantityHex(common.chainId)])
     }
 
     if (common.mining.mode === "auto") {

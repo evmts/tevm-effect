@@ -56,6 +56,27 @@
     "README.md",
     "LICENSE"
   ],
+  "publishConfig": {
+    "exports": {
+      ".": {
+        "types": "./dist/index.d.ts",
+        "import": "./dist/index.js"
+      },
+      "./platform/node": {
+        "types": "./dist/platform/node.d.ts",
+        "import": "./dist/platform/node.js"
+      },
+      "./testing": {
+        "types": "./dist/testing/index.d.ts",
+        "import": "./dist/testing/index.js"
+      },
+      "./voltaire": {
+        "types": "./dist/voltaire/index.d.ts",
+        "import": "./dist/voltaire/index.js"
+      },
+      "./package.json": "./package.json"
+    }
+  },
   "scripts": {
     "build": "vibelang",
     "typecheck": "vibelang --noEmit -p tsconfig.test.json",
@@ -68,7 +89,7 @@
   },
   "dependencies": {
     "effect": "4.1.1",
-    "vibelang-runtime": "0.0.13"
+    "vibelang-runtime": "0.0.15"
   },
   "peerDependencies": {
     "@effect/platform-node": "4.1.1",
@@ -94,8 +115,8 @@
     "@smthrs/targets": "1.0.0-rc.18",
     "@tevm/voltaire": "^0.4.0",
     "@types/node": "^22.15.0",
-    "vibelang": "0.0.13",
-    "vibelang-vite": "0.0.13",
+    "vibelang": "0.0.15",
+    "vibelang-vite": "0.0.15",
     "vite": "8.3.5",
     "vitest": "5.1.0"
   },

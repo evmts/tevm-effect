@@ -90,7 +90,7 @@ effect function decodeWord(typeName: string, wordHex: string): unknown!CodecErro
     return `0x${wordHex.slice(24)}` as Hex
   }
   if (typeName === "bool") {
-    return wordHex !== "0".repeat(64)
+    return wordHex !== "".padStart(64, "0")
   }
   if (typeName.startsWith("uint")) {
     return try Effect.try({
