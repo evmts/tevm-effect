@@ -56,18 +56,28 @@ export async function resolveWasmModule(options: WasmZevmBackendOptions): Promis
   throw new Error("ZevmBackendWasm requires one of { module, bytes, url }")
 }
 
-export async function instantiateWasmZevmNode(
-  module: WebAssembly.Module,
-  chainId: number,
-): Promise<RawWasmZevmNode> {
-  if (!Number.isSafeInteger(chainId) || chainId < 1) {
-    throw new RangeError(`chainId must be a positive safe integer, got ${chainId}`)
+const REQUIRED_ZEVM_WASM_EXPORTS = [
+  "_initialize",
+  "zevm_alloc",
+  "zevm_free",
+  "zevm_node_create",
+  "zevm_node_destroy",
+  "zevm_node_rpc",
+  "zevm_node_free_response",
+] as const
+
+function isZevmWasmExports(
+  exports: WebAssembly.Exports,
+): exports is WebAssembly.Exports & ZevmWasmExports {
+  if (!(exports["memory"] instanceof WebAssembly.Memory)) return false
+  for (const name of REQUIRED_ZEVM_WASM_EXPORTS) {
+    if (typeof exports[name] !== "function") return false
   }
+  return true
+}
 
-  let api: ZevmWasmExports | undefined
-  const memoryView = () => new DataView(api!.memory.buffer)
-
-  const wasi = {
+function createWasiImports(memoryView: () => DataView) {
+  return {
     clock_time_get(id: number, _precision: bigint, out: number): number {
       if (id !== 0 && id !== 1) return 28
       const ns = id === 0
@@ -99,15 +109,30 @@ export async function instantiateWasmZevmNode(
       throw new Error(`ZEVM WASM exited with status ${status}`)
     },
   }
+}
+
+export async function instantiateWasmZevmNode(
+  module: WebAssembly.Module,
+  chainId: number,
+): Promise<RawWasmZevmNode> {
+  if (!Number.isSafeInteger(chainId) || chainId < 1) {
+    throw new RangeError(`chainId must be a positive safe integer, got ${chainId}`)
+  }
+
+  let api: ZevmWasmExports | undefined
+  const memoryView = () => new DataView(api!.memory.buffer)
 
   const instance = await WebAssembly.instantiate(module, {
-    wasi_snapshot_preview1: wasi,
+    wasi_snapshot_preview1: createWasiImports(memoryView),
     env: {
       js_opcode_callback: () => 0,
       js_precompile_callback: () => 0,
     },
   })
-  api = instance.exports as unknown as ZevmWasmExports
+  if (!isZevmWasmExports(instance.exports)) {
+    throw new Error("ZEVM WASM module is missing required reactor exports")
+  }
+  api = instance.exports
   api._initialize()
 
   function alloc(length: number): number {
@@ -129,6 +154,17 @@ export async function instantiateWasmZevmNode(
     throw new Error("ZEVM WASM node initialization failed")
   }
 
+  return createWasmNodeHandle(api, handle, alloc, memoryView)
+}
+
+function createWasmNodeHandle(
+  initialApi: ZevmWasmExports,
+  initialHandle: number,
+  alloc: (length: number) => number,
+  memoryView: () => DataView,
+): RawWasmZevmNode {
+  let api: ZevmWasmExports | undefined = initialApi
+  let handle = initialHandle
   return {
     rpc(rawJson: string): string | null {
       if (!handle || api === undefined) throw new Error("ZEVM WASM backend is closed")

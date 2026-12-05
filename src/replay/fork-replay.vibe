@@ -792,7 +792,7 @@ export effect function forkSimulate(
   const overlay = makeOverlay(block.number)
   overlay.blockHashes.set(block.number, block.hash)
 
-  // Ensure caller can pay `value` during simulation if not specified? Keep real fork balance matching eth_call semantics.
+  // Keep real fork balance matching eth_call semantics rather than minting value for caller.
   const callInput: CallRequestInput = {
     kind: to === undefined ? "create" : "call",
     caller: from,

@@ -24,6 +24,9 @@ const sources = S.Filegroup({
 const tests = S.Filegroup({
   srcs: [S.glob("src/**/*.test.{vibe,vibex,ts}"), S.file("vitest.config.ts")]
 })
+const wasm = S.Filegroup({
+  srcs: [S.glob("wasm/**/*")]
+})
 
 const vibelang = S.NodeModule.Bin("vibelang")
 const common = {
@@ -37,7 +40,7 @@ const build = S.Shell.Build({
   summary: "Compile src/**/*.vibe to dist/ (ESM, .d.ts, source maps) with vibelang.",
   bin: vibelang,
   args: [],
-  data: [config, sources],
+  data: [config, sources, wasm],
   outDirs: ["dist", ".vibe"]
 })
 
@@ -52,7 +55,7 @@ const typecheck = S.Shell.Test({
   summary: "Typecheck library and test sources with vibelang --noEmit -p tsconfig.test.json.",
   bin: vibelang,
   args: ["--noEmit", "-p", "tsconfig.test.json"],
-  data: [config, sources, tests],
+  data: [config, sources, tests, wasm],
   gates: [build]
 })
 
@@ -62,7 +65,7 @@ const lint = S.Shell.Test({
   summary: "Lint library and test sources with vibelang lint -p tsconfig.test.json.",
   bin: vibelang,
   args: ["lint", "-p", "tsconfig.test.json"],
-  data: [config, sources, tests]
+  data: [config, sources, tests, wasm]
 })
 
 // `pnpm run format:check`: canonical VibeLang formatting. The formatter walks
@@ -94,7 +97,7 @@ const test = S.Shell.Test({
   summary: "Run the hermetic vitest suite (including native @evmts/zevm@0.1.0) through vibelang-vite.",
   bin: S.NodeModule.Bin("vitest"),
   args: ["run", ...externalSuites.flatMap((suite) => ["--exclude", suite])],
-  data: [config, sources, tests, S.file(".smithers/factory.json")]
+  data: [config, sources, tests, wasm, S.file(".smithers/factory.json")]
 })
 
 // Sibling-checkout interop tests (e.g. voltaire-effect v2 before npm publish).
@@ -105,7 +108,7 @@ const testNative = S.Shell.Run({
   summary: "Run the native ZEVM and voltaire-effect interop suites.",
   bin: S.NodeModule.Bin("vitest"),
   args: ["run", "src/platform/zevm-native.test.vibe", ...externalSuites],
-  data: [config, sources, tests],
+  data: [config, sources, tests, wasm],
   manual: true
 })
 
@@ -114,6 +117,7 @@ export const Package = S.Package({
     config,
     sources,
     tests,
+    wasm,
     declarations,
     // .smithers/FACTORY.ts -> .smithers/factory.json + home.json. smthrs plans
     // the verb's mode over the declared one: `smthrs ci` checks drift, and

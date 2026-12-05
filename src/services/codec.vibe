@@ -115,6 +115,7 @@ effect function decodeWord(typeName: string, wordHex: string): unknown!CodecErro
 interface AbiParam {
   readonly name?: string
   readonly type: string
+  readonly indexed?: boolean
 }
 
 interface AbiFunctionItem {
@@ -124,11 +125,16 @@ interface AbiFunctionItem {
   readonly outputs?: readonly AbiParam[]
 }
 
+function isAbiItem(raw: unknown): raw is AbiFunctionItem {
+  if (typeof raw !== "object" || raw === null) return false
+  const rec = raw as Record<string, unknown>
+  return typeof rec["type"] === "string"
+}
+
 function findAbiFunction(abi: Abi, functionName: string): AbiFunctionItem | undefined {
   for (const raw of abi) {
-    const item = raw as unknown as AbiFunctionItem
-    if (item.type === "function" && item.name === functionName) {
-      return item
+    if (isAbiItem(raw) && raw.type === "function" && raw.name === functionName) {
+      return raw
     }
   }
   return undefined
@@ -136,9 +142,8 @@ function findAbiFunction(abi: Abi, functionName: string): AbiFunctionItem | unde
 
 function findAbiConstructor(abi: Abi): AbiFunctionItem | undefined {
   for (const raw of abi) {
-    const item = raw as unknown as AbiFunctionItem
-    if (item.type === "constructor") {
-      return item
+    if (isAbiItem(raw) && raw.type === "constructor") {
+      return raw
     }
   }
   return undefined
@@ -254,12 +259,10 @@ export const AbiCodecZevm = Layer.effect(
         }
         const topic0 = log.topics[0].toLowerCase()
         for (const raw of abi) {
-          const item = raw as unknown as AbiFunctionItem & {
-            readonly inputs?: readonly (AbiParam & { readonly indexed?: boolean })[]
-          }
-          if (item.type !== "event" || item.name === undefined) continue
-          const inputs = item.inputs ?? []
-          const sig = buildSignature(item.name, inputs)
+          if (!isAbiItem(raw) || raw.type !== "event" || raw.name === undefined) continue
+          const eventName = raw.name
+          const inputs = raw.inputs ?? []
+          const sig = buildSignature(eventName, inputs)
           const hash = try keccak256(utf8HexOfSignature(sig))
           if (hash.toLowerCase() !== topic0) continue
 
@@ -283,7 +286,7 @@ export const AbiCodecZevm = Layer.effect(
             }
           }
           return {
-            eventName: item.name,
+            eventName,
             args: decodedArgs,
             raw: log,
           }

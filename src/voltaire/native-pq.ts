@@ -264,19 +264,11 @@ export function pqLeanSphincsDeriveAddress(publicKey: Uint8Array): Address {
   return CanonicalLeanSphincs.deriveAddress(publicKey) as Address
 }
 
-export function pqBuildFrameTransaction(input: FrameTransactionInput): BuiltFrameTransaction {
-  assertUnsignedRange("chainId", input.chainId, MAX_U64)
-  assertUnsignedRange("maxPriorityFeePerGas", input.maxPriorityFeePerGas, MAX_U256)
-  assertUnsignedRange("maxFeePerGas", input.maxFeePerGas, MAX_U256)
-  validateAddressHex(input.sender)
-  if (input.frames.length === 0 || input.frames.length > 64) {
-    throw new RangeError(`EIP-8141 frame count must be between 1 and 64, got ${input.frames.length}`)
+function validateAndCloneFrames(frames: readonly FrameCall[]): FrameCall[] {
+  if (frames.length === 0 || frames.length > 64) {
+    throw new RangeError(`EIP-8141 frame count must be between 1 and 64, got ${frames.length}`)
   }
-  const nonceKey = input.nonceKey ?? 0n
-  if (nonceKey < 0n || nonceKey >= 1n << 192n) throw new RangeError("nonceKey out of u192 range")
-  if (input.nonce < 0n || input.nonce >= 1n << 64n) throw new RangeError("nonce out of u64 range")
-  const keyedNonce = (nonceKey << 64n) | input.nonce
-  const clonedFrames: FrameCall[] = input.frames.map((f) => {
+  return frames.map((f) => {
     modeToCode(f.mode)
     validateAddressHex(f.target)
     assertUnsignedRange("gasLimit", f.gasLimit, MAX_U64)
@@ -287,7 +279,10 @@ export function pqBuildFrameTransaction(input: FrameTransactionInput): BuiltFram
       data: new Uint8Array(f.data),
     }
   })
-  const clonedClaims: Eip8288Claim[] = (input.claims ?? []).map((c) => {
+}
+
+function validateAndCloneClaims(claims: readonly Eip8288Claim[] | undefined): Eip8288Claim[] {
+  return (claims ?? []).map((c) => {
     if (!Number.isInteger(c.scheme) || c.scheme < 0 || c.scheme > 255) {
       throw new RangeError(`Invalid EIP-8288 scheme id: ${c.scheme}`)
     }
@@ -298,6 +293,19 @@ export function pqBuildFrameTransaction(input: FrameTransactionInput): BuiltFram
     }
     return { scheme: c.scheme, dataHash: c.dataHash, vkHash: c.vkHash }
   })
+}
+
+export function pqBuildFrameTransaction(input: FrameTransactionInput): BuiltFrameTransaction {
+  assertUnsignedRange("chainId", input.chainId, MAX_U64)
+  assertUnsignedRange("maxPriorityFeePerGas", input.maxPriorityFeePerGas, MAX_U256)
+  assertUnsignedRange("maxFeePerGas", input.maxFeePerGas, MAX_U256)
+  validateAddressHex(input.sender)
+  const nonceKey = input.nonceKey ?? 0n
+  if (nonceKey < 0n || nonceKey >= 1n << 192n) throw new RangeError("nonceKey out of u192 range")
+  if (input.nonce < 0n || input.nonce >= 1n << 64n) throw new RangeError("nonce out of u64 range")
+  const keyedNonce = (nonceKey << 64n) | input.nonce
+  const clonedFrames = validateAndCloneFrames(input.frames)
+  const clonedClaims = validateAndCloneClaims(input.claims)
 
   const senderLower = input.sender.toLowerCase() as Address
   const encode = (maskVerify: boolean): Uint8Array => {
@@ -320,9 +328,6 @@ export function pqBuildFrameTransaction(input: FrameTransactionInput): BuiltFram
     return concatBytes(new Uint8Array([0x06]), rlpBytes)
   }
 
-  const serialized = encode(false)
-  const signingHash = bytesToHex(keccakBytes(encode(true))) as Hash32
-
   return {
     type: 0x06,
     chainId: input.chainId,
@@ -333,8 +338,8 @@ export function pqBuildFrameTransaction(input: FrameTransactionInput): BuiltFram
     maxFeePerGas: input.maxFeePerGas,
     frames: clonedFrames,
     claims: clonedClaims,
-    serialized,
-    signingHash,
+    serialized: encode(false),
+    signingHash: bytesToHex(keccakBytes(encode(true))) as Hash32,
   }
 }
 

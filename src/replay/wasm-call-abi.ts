@@ -226,7 +226,13 @@ export type CallOutcome = CallDoneOutcome | CallMissingOutcome
 
 export type DecodeOutcomeResult =
   | { readonly ok: true; readonly outcome: CallOutcome }
-  | { readonly ok: false; readonly kind: "rejected"; readonly code: number; readonly name: EngineErrorName | "unknown"; readonly message: string }
+  | {
+    readonly ok: false
+    readonly kind: "rejected"
+    readonly code: number
+    readonly name: EngineErrorName | "unknown"
+    readonly message: string
+  }
   | { readonly ok: false; readonly kind: "malformed"; readonly offset: number; readonly reason: string }
 
 const ZERO_ADDRESS = "0x0000000000000000000000000000000000000000"
@@ -787,7 +793,11 @@ export type WasmLoadResult =
 
 export type WasmCallExecResult =
   | { readonly ok: true; readonly value: Uint8Array }
-  | { readonly ok: false; readonly kind: "alloc" | "oom" | "rc" | "bounds" | "trap" | "reinstantiate"; readonly reason: string }
+  | {
+    readonly ok: false
+    readonly kind: "alloc" | "oom" | "rc" | "bounds" | "trap" | "reinstantiate"
+    readonly reason: string
+  }
 
 const REQUIRED_EXPORTS = [
   "zevm_abi_version",
@@ -798,6 +808,16 @@ const REQUIRED_EXPORTS = [
   "zevm_result_ptr",
   "zevm_result_len",
 ] as const
+
+function isCallWasmExports(
+  exports: WebAssembly.Exports,
+): exports is WebAssembly.Exports & CallWasmExports {
+  if (!(exports["memory"] instanceof WebAssembly.Memory)) return false
+  for (const name of REQUIRED_EXPORTS) {
+    if (typeof exports[name] !== "function") return false
+  }
+  return true
+}
 
 function errMsg(cause: unknown): string {
   try {
@@ -815,9 +835,11 @@ export function compileCallWasmUrl(url: string): Promise<WasmModule> {
   return WebAssembly.compileStreaming(fetch(url))
 }
 
-function instantiateCallModule(
-  module: WasmModule,
-): { readonly ok: true; readonly exports: CallWasmExports; readonly info: CallEngineInfo } | { readonly ok: false; readonly reason: string } {
+type CallModuleInitResult =
+  | { readonly ok: true; readonly exports: CallWasmExports; readonly info: CallEngineInfo }
+  | { readonly ok: false; readonly reason: string }
+
+function instantiateCallModule(module: WasmModule): CallModuleInitResult {
   try {
     const exports = new WebAssembly.Instance(module).exports
     if (!(exports["memory"] instanceof WebAssembly.Memory)) {
@@ -828,15 +850,17 @@ function instantiateCallModule(
         return { ok: false, reason: `missing export ${name}` }
       }
     }
-    const typed = exports as unknown as CallWasmExports
-    const version = typed.zevm_abi_version()
+    if (!isCallWasmExports(exports)) {
+      return { ok: false, reason: "invalid call wasm exports" }
+    }
+    const version = exports.zevm_abi_version()
     if (version !== ABI_VERSION) {
       return { ok: false, reason: `abi version ${version}, expected ${ABI_VERSION}` }
     }
     return {
       ok: true,
-      exports: typed,
-      info: { name: "zevm-call-wasm", abiVersion: ABI_VERSION, features: typed.zevm_features() },
+      exports,
+      info: { name: "zevm-call-wasm", abiVersion: ABI_VERSION, features: exports.zevm_features() },
     }
   } catch (cause) {
     return { ok: false, reason: errMsg(cause) }

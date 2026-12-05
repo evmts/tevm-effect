@@ -100,7 +100,8 @@ export async function loadZevmModule(options: NodeZevmBackendOptions = {}): Prom
     } catch {
       const detail = esmErr instanceof Error ? esmErr.message : String(esmErr)
       throw new Error(
-        `Failed to load @evmts/zevm native bindings (${detail}). Install @evmts/zevm or pass { modulePath } / ZEVM_MODULE_PATH.`,
+        `Failed to load @evmts/zevm native bindings (${detail}). `
+          + `Install @evmts/zevm or pass { modulePath } / ZEVM_MODULE_PATH.`,
       )
     }
   }
@@ -110,9 +111,4 @@ function assertValidZevmModule(mod: Partial<RawZevmModule>, source: string): ass
   if (typeof mod.NativeNode !== "function") {
     throw new Error(`Module loaded from "${source}" does not export NativeNode`)
   }
-}
-
-export function resolveEnvPath(name: string): string | undefined {
-  const value = process.env[name]
-  return value !== undefined && value.length > 0 ? value : undefined
 }

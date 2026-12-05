@@ -58,6 +58,47 @@ effect function validateStorageKey(key: string): string!StorageError {
   return key
 }
 
+function mapStorageError(
+  operation: string,
+  message: string,
+  key?: string,
+) {
+  return (cause: unknown) => new StorageError({ operation, key, message, cause })
+}
+
+effect function readStorageEntry(
+  fs: FileSystem.FileSystem,
+  filePath: string,
+  key: string,
+): Option.Option<Hex>!StorageError {
+  const exists = try Effect.mapError(
+    fs.exists(filePath),
+    mapStorageError("get", `Failed to check existence of "${filePath}"`, key),
+  )
+  if (!exists) return Option.none<Hex>()
+  const content = try Effect.mapError(
+    fs.readFileString(filePath),
+    mapStorageError("get", `Failed to read state "${key}"`, key),
+  )
+  return Option.some(content.trim() as Hex)
+}
+
+effect function removeStorageEntry(
+  fs: FileSystem.FileSystem,
+  filePath: string,
+  key: string,
+): void!StorageError {
+  const exists = try Effect.mapError(
+    fs.exists(filePath),
+    mapStorageError("remove", `Failed to check existence of "${filePath}"`, key),
+  )
+  if (!exists) return
+  try Effect.mapError(
+    fs.remove(filePath),
+    mapStorageError("remove", `Failed to remove state "${key}"`, key),
+  )
+}
+
 /**
  * Platform-agnostic FileSystem-backed StateStorage Layer.
  * Depends on Effect's `FileSystem.FileSystem` and `Path.Path` services, so it works
@@ -71,88 +112,29 @@ export function StateStorageFileSystem(directory: string) {
       const path = try Path.Path
       try Effect.mapError(
         fs.makeDirectory(directory, { recursive: true }),
-        (cause) =>
-          new StorageError({
-            operation: "init",
-            message: `Failed to ensure storage directory "${directory}"`,
-            cause,
-          }),
+        mapStorageError("init", `Failed to ensure storage directory "${directory}"`),
       )
       return {
         effect get(key: string) {
           const safeKey = try validateStorageKey(key)
-          const filePath = path.join(directory, `${safeKey}.state.hex`)
-          const exists = try Effect.mapError(
-            fs.exists(filePath),
-            (cause) =>
-              new StorageError({
-                operation: "get",
-                key,
-                message: `Failed to check existence of "${filePath}"`,
-                cause,
-              }),
-          )
-          if (!exists) return Option.none<Hex>()
-          const content = try Effect.mapError(
-            fs.readFileString(filePath),
-            (cause) =>
-              new StorageError({
-                operation: "get",
-                key,
-                message: `Failed to read state "${key}"`,
-                cause,
-              }),
-          )
-          return Option.some(content.trim() as Hex)
+          return try readStorageEntry(fs, path.join(directory, `${safeKey}.state.hex`), key)
         },
         effect set(key: string, stateBlob: Hex) {
           const safeKey = try validateStorageKey(key)
           const filePath = path.join(directory, `${safeKey}.state.hex`)
           try Effect.mapError(
             fs.writeFileString(filePath, stateBlob),
-            (cause) =>
-              new StorageError({
-                operation: "set",
-                key,
-                message: `Failed to write state "${key}"`,
-                cause,
-              }),
+            mapStorageError("set", `Failed to write state "${key}"`, key),
           )
         },
         effect remove(key: string) {
           const safeKey = try validateStorageKey(key)
-          const filePath = path.join(directory, `${safeKey}.state.hex`)
-          const exists = try Effect.mapError(
-            fs.exists(filePath),
-            (cause) =>
-              new StorageError({
-                operation: "remove",
-                key,
-                message: `Failed to check existence of "${filePath}"`,
-                cause,
-              }),
-          )
-          if (!exists) return
-          try Effect.mapError(
-            fs.remove(filePath),
-            (cause) =>
-              new StorageError({
-                operation: "remove",
-                key,
-                message: `Failed to remove state "${key}"`,
-                cause,
-              }),
-          )
+          try removeStorageEntry(fs, path.join(directory, `${safeKey}.state.hex`), key)
         },
         effect keys() {
           const entries = try Effect.mapError(
             fs.readDirectory(directory),
-            (cause) =>
-              new StorageError({
-                operation: "keys",
-                message: `Failed to list directory "${directory}"`,
-                cause,
-              }),
+            mapStorageError("keys", `Failed to list directory "${directory}"`),
           )
           const result: string[] = []
           for (const name of entries) {

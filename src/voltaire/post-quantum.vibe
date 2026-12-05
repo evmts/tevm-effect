@@ -186,6 +186,50 @@ export const PostQuantumCryptoLive = Layer.succeed(PostQuantumCrypto, {
   },
 })
 
+effect function signLocalPqFrameTx(
+  transport: Transport.Shape,
+  address: Address,
+  transportName: string,
+  fallbackErrorMessage: string,
+  tx: TransactionRequest,
+  signDigest: (digest: Uint8Array) => Uint8Array,
+): Hex!TransportError {
+  const chainIdHex = tx.chainId !== undefined ? undefined : try transport.request<Hex>("eth_chainId", [])
+  const nonceHex = tx.nonce !== undefined
+    ? undefined
+    : try transport.request<Hex>("eth_getTransactionCount", [address, "pending"])
+  return try Effect.try({
+    try: () => {
+      const chainId = tx.chainId !== undefined ? pqParseQuantity(tx.chainId, 1n) : pqParseQuantity(chainIdHex, 1n)
+      const nonce = tx.nonce !== undefined ? pqParseQuantity(tx.nonce, 0n) : pqParseQuantity(nonceHex, 0n)
+      const maxFeePerGas = pqParseQuantity(tx.maxFeePerGas ?? tx.gasPrice, 1_000_000_000n)
+      const maxPriorityFeePerGas = pqParseQuantity(tx.maxPriorityFeePerGas, 0n)
+      const execGasLimit = pqParseQuantity(tx.gas, 100_000n)
+      const target = (tx.to ?? address) as Address
+      const calldata = tx.data ? hexToBytes(tx.data) : tx.input ? hexToBytes(tx.input) : new Uint8Array(0)
+      return pqSignFrameTransactionRequest(
+        address,
+        target,
+        chainId,
+        nonce,
+        maxPriorityFeePerGas,
+        maxFeePerGas,
+        execGasLimit,
+        calldata,
+        500_000n,
+        signDigest,
+      )
+    },
+    catch: (cause) =>
+      new TransportError({
+        transport: transportName,
+        method: "eth_signTransaction",
+        message: cause instanceof Error ? cause.message : fallbackErrorMessage,
+        cause,
+      }),
+  })
+}
+
 /** Local FIPS-204 ML-DSA `Signer` Layer deriving a Keccak-256 Ethereum address from the public key. */
 export function SignerMlDsa(level: MlDsaLevel, secretKey: Uint8Array) {
   return Layer.effect(
@@ -204,42 +248,16 @@ export function SignerMlDsa(level: MlDsaLevel, secretKey: Uint8Array) {
             reason: cause instanceof Error ? cause.message : `Invalid ML-DSA-${level} secret key`,
           }),
       })
-      effect function signLocalFrameTx(tx: TransactionRequest) {
-        const chainIdHex = tx.chainId !== undefined ? undefined : try transport.request<Hex>("eth_chainId", [])
-        const nonceHex = tx.nonce !== undefined
-          ? undefined
-          : try transport.request<Hex>("eth_getTransactionCount", [address, "pending"])
-        return try Effect.try({
-          try: () => {
-            const chainId = tx.chainId !== undefined ? pqParseQuantity(tx.chainId, 1n) : pqParseQuantity(chainIdHex, 1n)
-            const nonce = tx.nonce !== undefined ? pqParseQuantity(tx.nonce, 0n) : pqParseQuantity(nonceHex, 0n)
-            const maxFeePerGas = pqParseQuantity(tx.maxFeePerGas ?? tx.gasPrice, 1_000_000_000n)
-            const maxPriorityFeePerGas = pqParseQuantity(tx.maxPriorityFeePerGas, 0n)
-            const execGasLimit = pqParseQuantity(tx.gas, 100_000n)
-            const target = (tx.to ?? address) as Address
-            const calldata = tx.data ? hexToBytes(tx.data) : tx.input ? hexToBytes(tx.input) : new Uint8Array(0)
-            return pqSignFrameTransactionRequest(
-              address,
-              target,
-              chainId,
-              nonce,
-              maxPriorityFeePerGas,
-              maxFeePerGas,
-              execGasLimit,
-              calldata,
-              500_000n,
-              (digest) => pqMlDsaSign(level, digest, secretKey),
-            )
-          },
-          catch: (cause) =>
-            new TransportError({
-              transport: `mldsa-${level}-signer`,
-              method: "eth_signTransaction",
-              message: cause instanceof Error ? cause.message : "ML-DSA FrameTransaction signing failed",
-              cause,
-            }),
-        })
-      }
+      const transportName = `mldsa-${level}-signer`
+      const signTx = (tx: TransactionRequest) =>
+        signLocalPqFrameTx(
+          transport,
+          address,
+          transportName,
+          "ML-DSA FrameTransaction signing failed",
+          tx,
+          (digest) => pqMlDsaSign(level, digest, secretKey),
+        )
       return {
         address,
         effect signMessage(data: Hex) {
@@ -247,7 +265,7 @@ export function SignerMlDsa(level: MlDsaLevel, secretKey: Uint8Array) {
             try: () => bytesToHex(pqMlDsaSign(level, pqEip191MessageHash(hexToBytes(data)), secretKey)),
             catch: (cause) =>
               new TransportError({
-                transport: `mldsa-${level}-signer`,
+                transport: transportName,
                 method: "eth_sign",
                 message: cause instanceof Error ? cause.message : "ML-DSA signing failed",
                 cause,
@@ -255,10 +273,10 @@ export function SignerMlDsa(level: MlDsaLevel, secretKey: Uint8Array) {
           })
         },
         effect signTransaction(tx: TransactionRequest) {
-          return try signLocalFrameTx(tx)
+          return try signTx(tx)
         },
         effect sendTransaction(tx: TransactionRequest) {
-          const rawTx = try signLocalFrameTx(tx)
+          const rawTx = try signTx(tx)
           return try transport.request<Hash32>("eth_sendRawTransaction", [rawTx])
         },
       }
@@ -290,42 +308,16 @@ export function SignerLeanSphincs(seed: Uint8Array, preset: LeanSphincsPreset = 
             reason: cause instanceof Error ? cause.message : "Invalid LeanSphincs public key",
           }),
       })
-      effect function signLocalFrameTx(tx: TransactionRequest) {
-        const chainIdHex = tx.chainId !== undefined ? undefined : try transport.request<Hex>("eth_chainId", [])
-        const nonceHex = tx.nonce !== undefined
-          ? undefined
-          : try transport.request<Hex>("eth_getTransactionCount", [address, "pending"])
-        return try Effect.try({
-          try: () => {
-            const chainId = tx.chainId !== undefined ? pqParseQuantity(tx.chainId, 1n) : pqParseQuantity(chainIdHex, 1n)
-            const nonce = tx.nonce !== undefined ? pqParseQuantity(tx.nonce, 0n) : pqParseQuantity(nonceHex, 0n)
-            const maxFeePerGas = pqParseQuantity(tx.maxFeePerGas ?? tx.gasPrice, 1_000_000_000n)
-            const maxPriorityFeePerGas = pqParseQuantity(tx.maxPriorityFeePerGas, 0n)
-            const execGasLimit = pqParseQuantity(tx.gas, 100_000n)
-            const target = (tx.to ?? address) as Address
-            const calldata = tx.data ? hexToBytes(tx.data) : tx.input ? hexToBytes(tx.input) : new Uint8Array(0)
-            return pqSignFrameTransactionRequest(
-              address,
-              target,
-              chainId,
-              nonce,
-              maxPriorityFeePerGas,
-              maxFeePerGas,
-              execGasLimit,
-              calldata,
-              500_000n,
-              (digest) => pqLeanSphincsSign(digest, keypair.secretKey, preset),
-            )
-          },
-          catch: (cause) =>
-            new TransportError({
-              transport: `lean-sphincs-${preset}-signer`,
-              method: "eth_signTransaction",
-              message: cause instanceof Error ? cause.message : "LeanSphincs FrameTransaction signing failed",
-              cause,
-            }),
-        })
-      }
+      const transportName = `lean-sphincs-${preset}-signer`
+      const signTx = (tx: TransactionRequest) =>
+        signLocalPqFrameTx(
+          transport,
+          address,
+          transportName,
+          "LeanSphincs FrameTransaction signing failed",
+          tx,
+          (digest) => pqLeanSphincsSign(digest, keypair.secretKey, preset),
+        )
       return {
         address,
         effect signMessage(data: Hex) {
@@ -333,7 +325,7 @@ export function SignerLeanSphincs(seed: Uint8Array, preset: LeanSphincsPreset = 
             try: () => bytesToHex(pqLeanSphincsSign(pqEip191MessageHash(hexToBytes(data)), keypair.secretKey, preset)),
             catch: (cause) =>
               new TransportError({
-                transport: `lean-sphincs-${preset}-signer`,
+                transport: transportName,
                 method: "eth_sign",
                 message: cause instanceof Error ? cause.message : "LeanSphincs signing failed",
                 cause,
@@ -341,10 +333,10 @@ export function SignerLeanSphincs(seed: Uint8Array, preset: LeanSphincsPreset = 
           })
         },
         effect signTransaction(tx: TransactionRequest) {
-          return try signLocalFrameTx(tx)
+          return try signTx(tx)
         },
         effect sendTransaction(tx: TransactionRequest) {
-          const rawTx = try signLocalFrameTx(tx)
+          const rawTx = try signTx(tx)
           return try transport.request<Hash32>("eth_sendRawTransaction", [rawTx])
         },
       }

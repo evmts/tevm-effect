@@ -23,34 +23,53 @@ try {
   assert.equal(manifest.type, "module")
 
   const packedPaths = new Set(pack.files.map(({ path }) => path))
-  const publicEntries = {
+  const codeEntries = {
     ".": "index",
     "./platform/node": "platform/node",
+    "./platform/wasm": "platform/wasm",
+    "./replay": "replay/index",
     "./testing": "testing/index",
     "./voltaire": "voltaire/index",
   }
+  const assetEntries = {
+    "./zevm-call.wasm": {
+      types: "./wasm/zevm-call.wasm.d.ts",
+      default: "./wasm/zevm-call.wasm",
+    },
+  }
   assert.deepEqual(
     Object.keys(manifest.exports).sort(),
-    [...Object.keys(publicEntries), "./package.json"].sort(),
+    [...Object.keys(codeEntries), ...Object.keys(assetEntries), "./package.json"].sort(),
   )
   assert.equal(manifest.exports["./package.json"], "./package.json")
   assert.ok(packedPaths.has("package.json"), "./package.json must be packed")
 
-  for (const [subpath, entry] of Object.entries(publicEntries)) {
+  for (const [subpath, entry] of Object.entries(codeEntries)) {
     const conditions = manifest.exports[subpath]
-    assert.deepEqual(Object.keys(conditions), ["vibelang-source", "types", "import"], subpath)
-    assert.equal(conditions["vibelang-source"], `./src/${entry}.vibe`, subpath)
+    assert.deepEqual(Object.keys(conditions), ["types", "import"], subpath)
     assert.equal(conditions.types, `./dist/${entry}.d.ts`, subpath)
     assert.equal(conditions.import, `./dist/${entry}.js`, subpath)
-    for (const condition of sourceOnly ? ["vibelang-source"] : Object.keys(conditions)) {
-      const target = conditions[condition]
+    assert.ok(packedPaths.has(`src/${entry}.vibe`), `${subpath}: missing ./src/${entry}.vibe from npm pack`)
+    if (!sourceOnly) {
+      for (const condition of Object.keys(conditions)) {
+        const target = conditions[condition]
+        assert.ok(packedPaths.has(target.slice(2)), `${subpath} (${condition}): missing ${target} from npm pack`)
+      }
+    }
+  }
+
+  for (const [subpath, expected] of Object.entries(assetEntries)) {
+    const conditions = manifest.exports[subpath]
+    assert.deepEqual(conditions, expected, subpath)
+    for (const [condition, target] of Object.entries(conditions)) {
       assert.ok(packedPaths.has(target.slice(2)), `${subpath} (${condition}): missing ${target} from npm pack`)
     }
   }
+
   assert.equal(manifest.main, manifest.exports["."].import)
   assert.equal(manifest.types, manifest.exports["."].types)
 
-  console.log(`Verified ${sourceOnly ? "source" : "source, ESM and declaration"} exports in npm pack`)
+  console.log(`Verified ${sourceOnly ? "source and asset" : "source, ESM, declaration, and asset"} exports in npm pack`)
 } finally {
   rmSync(cache, { recursive: true, force: true })
 }

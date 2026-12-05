@@ -55,7 +55,8 @@ const pkg = JSON.parse(readFileSync(join(root, "package.json"), "utf8")) as {
   exports?: Record<string, string | Record<string, string>>;
 };
 for (const [subpath, target] of Object.entries(pkg.exports ?? {})) {
-  if (typeof target === "object" && target["vibelang-source"]) {
+  if (typeof target !== "object") continue;
+  if (target["vibelang-source"]) {
     const srcPath = join(root, target["vibelang-source"]);
     if (existsSync(srcPath)) {
       outLines.push(`docs-and-exports ${quote(`export:${subpath}`)} pass`);
@@ -64,11 +65,31 @@ for (const [subpath, target] of Object.entries(pkg.exports ?? {})) {
         `docs-and-exports ${quote(`export:${subpath}`)} fail note ${quote(`missing ${target["vibelang-source"]}`)}`,
       );
     }
+  } else if (target["import"] && target["import"].startsWith("./dist/") && target["import"].endsWith(".js")) {
+    const stem = target["import"].slice("./dist/".length, -".js".length);
+    const vibeSrc = join(root, "src", `${stem}.vibe`);
+    const tsSrc = join(root, "src", `${stem}.ts`);
+    if (existsSync(vibeSrc) || existsSync(tsSrc)) {
+      outLines.push(`docs-and-exports ${quote(`export:${subpath}`)} pass`);
+    } else {
+      outLines.push(
+        `docs-and-exports ${quote(`export:${subpath}`)} fail note ${quote(`missing src/${stem}.vibe`)}`,
+      );
+    }
+  } else if (target["default"]) {
+    const assetPath = join(root, target["default"]);
+    if (existsSync(assetPath)) {
+      outLines.push(`docs-and-exports ${quote(`export:${subpath}`)} pass`);
+    } else {
+      outLines.push(
+        `docs-and-exports ${quote(`export:${subpath}`)} fail note ${quote(`missing ${target["default"]}`)}`,
+      );
+    }
   }
 }
 
-// Check local Markdown links in README.md and AGENTS.md
-for (const docFile of ["README.md", "AGENTS.md"]) {
+// Check local Markdown links in README.md, AGENTS.md, and docs/
+for (const docFile of ["README.md", "AGENTS.md", "docs/post-quantum.md"]) {
   const full = join(root, docFile);
   if (!existsSync(full)) {
     outLines.push(`docs-and-exports ${quote(docFile)} fail note "missing required documentation file"`);

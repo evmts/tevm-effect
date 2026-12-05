@@ -33,9 +33,12 @@ const allSrc = walk(srcRoot).filter((f) => /\.(vibe|ts)$/.test(f) && !f.includes
 const surfaces: Record<string, (rel: string) => boolean> = {
   ".": (rel) =>
     !rel.startsWith("src/platform/") &&
+    !rel.startsWith("src/replay/") &&
     !rel.startsWith("src/testing/") &&
     !rel.startsWith("src/voltaire/"),
-  "./platform/node": (rel) => rel.startsWith("src/platform/"),
+  "./platform/node": (rel) => rel.startsWith("src/platform/") && !rel.startsWith("src/platform/wasm"),
+  "./platform/wasm": (rel) => rel.startsWith("src/platform/wasm"),
+  "./replay": (rel) => rel.startsWith("src/replay/"),
   "./testing": (rel) => rel.startsWith("src/testing/"),
   "./voltaire": (rel) => rel.startsWith("src/voltaire/"),
 };
