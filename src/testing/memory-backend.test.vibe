@@ -1,0 +1,287 @@
+import { assert, describe, it } from "@effect/vitest"
+import { Schema } from "effect"
+import {
+  AnvilCommon,
+  getBalance,
+  getBlockByNumber,
+  getBlockNumber,
+  getChainId,
+  getCode,
+  getStorageAt,
+  getTransactionCount,
+  getTxPoolStatus,
+  sendTransaction,
+  tevmDropAllTransactions,
+  tevmIncreaseTime,
+  tevmMine,
+  tevmReset,
+  tevmRevert,
+  tevmSetAutomine,
+  tevmSetBalance,
+  tevmSetChainId,
+  tevmSetCode,
+  tevmSetNextBlockTimestamp,
+  tevmSetNonce,
+  tevmSetStorageAt,
+  tevmSetTime,
+  tevmSnapshot,
+  TevmCoreLive,
+  toQuantityHex,
+  ZevmBackend,
+} from "../index.vibe"
+import type { Address, Bytes32 } from "../types.vibe"
+import { DEFAULT_DEV_ACCOUNTS, ZevmBackendMemory } from "./index.vibe"
+import { parseHexToBigInt, safeBigInt } from "./math.ts"
+
+const MemoryTevm = Layer.provideMerge(
+  TevmCoreLive,
+  Layer.merge(AnvilCommon, ZevmBackendMemory),
+)
+
+const NonNegativeInt = Schema.Int.check(Schema.isBetween({ minimum: 0, maximum: 1_000_000_000 }))
+const SafeInt = Schema.Int.check(Schema.isBetween({ minimum: -1_000_000_000, maximum: 1_000_000_000 }))
+
+describe("@tevm/effect/testing math helpers", () => {
+  it.effect.prop("safeBigInt truncates finite safe integers accurately", { n: SafeInt }, effect ({ n }) => {
+    try Effect.try(() => assert.strictEqual(safeBigInt(n), BigInt(n)))
+  })
+
+  it("safeBigInt returns 0n for non-finite numbers", () => {
+    assert.strictEqual(safeBigInt(Number.NaN), 0n)
+    assert.strictEqual(safeBigInt(Number.POSITIVE_INFINITY), 0n)
+    assert.strictEqual(safeBigInt(Number.NEGATIVE_INFINITY), 0n)
+    assert.strictEqual(safeBigInt(42.9), 42n)
+    assert.strictEqual(safeBigInt(-7.8), -7n)
+  })
+
+  it.effect.prop(
+    "parseHexToBigInt round-trips canonical QuantityHex values",
+    { n: NonNegativeInt },
+    effect ({ n }) => {
+      const hex = toQuantityHex(n)
+      try Effect.try(() => {
+        assert.strictEqual(parseHexToBigInt(hex), BigInt(n))
+        assert.strictEqual(parseHexToBigInt(n), BigInt(n))
+      })
+    },
+  )
+
+  it("parseHexToBigInt handles bigints, uppercase hex, invalid strings, and fallbacks", () => {
+    assert.strictEqual(parseHexToBigInt(123n), 123n)
+    assert.strictEqual(parseHexToBigInt("0xDEADBEEF"), 0xdeadbeefn)
+    assert.strictEqual(parseHexToBigInt("not-hex", 99n), 99n)
+    assert.strictEqual(parseHexToBigInt("0x", 77n), 77n)
+    assert.strictEqual(parseHexToBigInt(-1, 55n), 55n)
+    assert.strictEqual(parseHexToBigInt(1.5, 66n), 66n)
+    assert.strictEqual(parseHexToBigInt(null, 88n), 88n)
+  })
+})
+
+describe("ZevmBackendMemory JSON-RPC 2.0 wire & lifecycle contract", () => {
+  it.effect("reports backend identity, version, and abiVersion", effect () => {
+    provide ZevmBackendMemory {
+      const backend = try ZevmBackend
+      const ver = try backend.version()
+      const abi = try backend.abiVersion()
+      try Effect.try(() => {
+        assert.strictEqual(backend.name, "zevm-memory")
+        assert.strictEqual(ver.startsWith("zevm-memory/"), true)
+        assert.strictEqual(abi, 1)
+      })
+    }
+  })
+
+  it.effect("handles malformed JSON, empty batches, notifications, and post-close errors", effect () => {
+    provide ZevmBackendMemory {
+      const backend = try ZevmBackend
+      const node = try backend.createNode({ chainId: 31337 })
+
+      // Malformed JSON -> -32700 Parse error
+      const parseErrRaw = try node.rpc("{not valid json")
+      try Effect.try(() => {
+        assert.strictEqual(parseErrRaw !== null && parseErrRaw.includes("-32700"), true)
+      })
+
+      // Empty batch -> -32600 Invalid Request
+      const emptyBatchRaw = try node.rpc("[]")
+      try Effect.try(() => {
+        assert.strictEqual(emptyBatchRaw !== null && emptyBatchRaw.includes("-32600"), true)
+      })
+
+      // Single notification (no id) -> null
+      const notifRaw = try node.rpc(`{"jsonrpc":"2.0","method":"eth_chainId","params":[]}`)
+      try Effect.try(() => assert.strictEqual(notifRaw, null))
+
+      // Batch of notifications -> null
+      const notifBatchRaw = try node.rpc(
+        `[{"jsonrpc":"2.0","method":"eth_chainId"},{"jsonrpc":"2.0","method":"eth_blockNumber"}]`,
+      )
+      try Effect.try(() => assert.strictEqual(notifBatchRaw, null))
+
+      // Mixed batch with valid + unknown method
+      const mixedRaw = try node.rpc(
+        `[{"jsonrpc":"2.0","id":1,"method":"eth_chainId"},{"jsonrpc":"2.0","id":2,"method":"no_such_method"}]`,
+      )
+      try Effect.try(() => {
+        assert.strictEqual(mixedRaw !== null && mixedRaw.includes("0x7a69") && mixedRaw.includes("-32601"), true)
+      })
+
+      // close() is idempotent and subsequent rpc fails with ZevmBindingError
+      try node.close()
+      try node.close()
+      const afterCloseTag = node.rpc(`{"jsonrpc":"2.0","id":1,"method":"eth_chainId"}`) catch (e) => e._tag
+      try Effect.try(() => assert.strictEqual(afterCloseTag, "ZevmBindingError"))
+    }
+  })
+
+  it.effect("isolates state completely across independent createNode instances", effect () => {
+    provide ZevmBackendMemory {
+      const backend = try ZevmBackend
+      const nodeA = try backend.createNode({ chainId: 1 })
+      const nodeB = try backend.createNode({ chainId: 10 })
+
+      const target = "0x000000000000000000000000000000000000abcd"
+      try nodeA.rpc(
+        `{"jsonrpc":"2.0","id":1,"method":"zevm_setBalance","params":["${target}","0x1234"]}`,
+      )
+
+      const balA = try nodeA.rpc(`{"jsonrpc":"2.0","id":2,"method":"eth_getBalance","params":["${target}","latest"]}`)
+      const balB = try nodeB.rpc(`{"jsonrpc":"2.0","id":2,"method":"eth_getBalance","params":["${target}","latest"]}`)
+      const chainA = try nodeA.rpc(`{"jsonrpc":"2.0","id":3,"method":"eth_chainId"}`)
+      const chainB = try nodeB.rpc(`{"jsonrpc":"2.0","id":3,"method":"eth_chainId"}`)
+
+      try Effect.try(() => {
+        assert.strictEqual(balA !== null && balA.includes("0x1234"), true)
+        assert.strictEqual(balB !== null && balB.includes(`"0x0"`), true)
+        assert.strictEqual(chainA !== null && chainA.includes(`"0x1"`), true)
+        assert.strictEqual(chainB !== null && chainB.includes(`"0xa"`), true)
+      })
+    }
+  })
+
+  it.effect("supports nested snapshot rollback, account setters, time controls, txpool, and reset", effect () => {
+    provide MemoryTevm {
+      const addr: Address = "0x0000000000000000000000000000000000004321"
+      const slot: Bytes32 = "0x0000000000000000000000000000000000000000000000000000000000000005"
+      const valA: Bytes32 = "0x00000000000000000000000000000000000000000000000000000000000000aa"
+      const valB: Bytes32 = "0x00000000000000000000000000000000000000000000000000000000000000bb"
+
+      try tevmSetBalance(addr, 100n)
+      try tevmSetNonce(addr, 2n)
+      try tevmSetCode(addr, "0x6001")
+      try tevmSetStorageAt(addr, slot, valA)
+
+      const snap1 = try tevmSnapshot()
+      try tevmSetBalance(addr, 200n)
+      try tevmSetStorageAt(addr, slot, valB)
+
+      const snap2 = try tevmSnapshot()
+      try tevmSetBalance(addr, 300n)
+      try tevmSetNonce(addr, 9n)
+
+      // Revert snap2 restores intermediate state (200n, valB, nonce 2)
+      try tevmRevert(snap2)
+      const balMid = try getBalance(addr)
+      const nonceMid = try getTransactionCount(addr)
+      const slotMid = try getStorageAt(addr, slot)
+      try Effect.try(() => {
+        assert.strictEqual(balMid, 200n)
+        assert.strictEqual(nonceMid, 2n)
+        assert.strictEqual(slotMid, valB)
+      })
+
+      // Double-reverting consumed snap2 fails with SnapshotNotFoundError
+      const dupRevertTag = tevmRevert(snap2) catch (e) => e._tag
+      try Effect.try(() => assert.strictEqual(dupRevertTag, "SnapshotNotFoundError"))
+
+      // Revert snap1 restores initial state (100n, valA, code 0x6001)
+      try tevmRevert(snap1)
+      const balInit = try getBalance(addr)
+      const slotInit = try getStorageAt(addr, slot)
+      const codeInit = try getCode(addr)
+      try Effect.try(() => {
+        assert.strictEqual(balInit, 100n)
+        assert.strictEqual(slotInit, valA)
+        assert.strictEqual(codeInit, "0x6001")
+      })
+
+      // Time controls & block timestamp progression
+      const genesis = try getBlockByNumber(0n)
+      try tevmIncreaseTime(60)
+      try tevmSetTime(1_900_000_000n)
+      try tevmMine({ blocks: 1 })
+      const block1 = try getBlockByNumber(1n)
+      try tevmSetNextBlockTimestamp(2_000_000_000n)
+      try tevmMine({ blocks: 1 })
+      const block2 = try getBlockByNumber(2n)
+      try Effect.try(() => {
+        assert.strictEqual(genesis !== null && block1 !== null && block2 !== null, true)
+        assert.strictEqual(block2?.timestamp, toQuantityHex(2_000_000_000n))
+      })
+
+      // Pending txpool & dropAllTransactions under manual mining
+      try tevmSetAutomine(false)
+      try sendTransaction({
+        from: DEFAULT_DEV_ACCOUNTS[0],
+        to: DEFAULT_DEV_ACCOUNTS[1],
+        value: 1n,
+      })
+      const poolBefore = try getTxPoolStatus()
+      const droppedCount = try tevmDropAllTransactions()
+      const poolAfter = try getTxPoolStatus()
+      try Effect.try(() => {
+        assert.strictEqual(poolBefore.pending, "0x1")
+        assert.strictEqual(droppedCount, 1n)
+        assert.strictEqual(poolAfter.pending, "0x0")
+      })
+
+      // Chain ID override & node reset
+      try tevmSetChainId(8453)
+      const updatedChain = try getChainId()
+      try tevmReset()
+      const headAfterReset = try getBlockNumber()
+      try Effect.try(() => {
+        assert.strictEqual(updatedChain, 8453n)
+        assert.strictEqual(headAfterReset, 0n)
+      })
+    }
+  })
+
+  it.effect("exposes full in-memory light client handle lifecycle", effect () => {
+    provide ZevmBackendMemory {
+      const backend = try ZevmBackend
+      const light = try backend.createLightClient({
+        network: "sepolia",
+        beaconRpcUrl: "http://beacon.invalid",
+        executionRpcUrl: "http://exec.invalid",
+      })
+      const status0 = try light.status()
+      const err0 = try light.lastError()
+      const step1 = try light.syncStep()
+      const status1 = try light.status()
+      const step2 = try light.syncStep()
+      const status2 = try light.status()
+      const bal = try light.getBalance(DEFAULT_DEV_ACCOUNTS[0])
+      const txCount = try light.getTransactionCount(DEFAULT_DEV_ACCOUNTS[0])
+      const code = try light.getCode(DEFAULT_DEV_ACCOUNTS[0])
+      const slot = try light.getStorage(
+        DEFAULT_DEV_ACCOUNTS[0],
+        "0x0000000000000000000000000000000000000000000000000000000000000000",
+      )
+      try light.close()
+
+      try Effect.try(() => {
+        assert.strictEqual(status0, "not_synced")
+        assert.strictEqual(err0, null)
+        assert.strictEqual(step1, 1)
+        assert.strictEqual(status1, "syncing")
+        assert.strictEqual(step2, 2)
+        assert.strictEqual(status2, "synced")
+        assert.strictEqual(bal.startsWith("0x"), true)
+        assert.strictEqual(txCount, "0x1")
+        assert.strictEqual(code, "0x")
+        assert.strictEqual(slot, "0x0000000000000000000000000000000000000000000000000000000000000000")
+      })
+    }
+  })
+})

@@ -1,8 +1,18 @@
 import { assert, describe, it } from "@effect/vitest"
+import { Schema } from "effect"
+import { safeBigInt } from "../testing/math.ts"
 import {
   BASE_MAINNET_REPLAY,
+  BASE_SEPOLIA_REPLAY,
+  chainConfigForId,
+  decodeCallResponse,
+  effectiveGasPrice,
   forkSimulate,
   forkTraceTransaction,
+  intrinsicGas,
+  isB20Address,
+  isGuardedPrecompile,
+  OP_FORKS,
   ReplayMeterLive,
   ReplayRpcLayer,
   replayRulesAt,
@@ -195,5 +205,107 @@ describe("@tevm/effect/replay (WASM Async Fork Replay Engine)", () => {
         assert.ok(traced.stats.engineRuns >= 2)
       })
     }
+  })
+})
+
+const TimestampInt = Schema.Int.check(Schema.isBetween({ minimum: 0, maximum: 2_000_000_000 }))
+const GasValueInt = Schema.Int.check(Schema.isBetween({ minimum: 0, maximum: 100_000_000 }))
+const SmallCountInt = Schema.Int.check(Schema.isBetween({ minimum: 0, maximum: 32 }))
+const ByteArraySchema = Schema.Array(Schema.Int.check(Schema.isBetween({ minimum: 0, maximum: 255 })))
+
+describe("@tevm/effect/replay algebraic & fuzz invariants", () => {
+  it.prop(
+    "OP Stack fork schedule is monotonic across arbitrary timestamps on Base Mainnet and Base Sepolia",
+    { a: TimestampInt, b: TimestampInt },
+    ({ a, b }) => {
+      const t1 = safeBigInt(a <= b ? a : b)
+      const t2 = safeBigInt(a <= b ? b : a)
+      for (const cfg of [BASE_MAINNET_REPLAY, BASE_SEPOLIA_REPLAY]) {
+        const r1 = replayRulesAt(cfg, t1)
+        const r2 = replayRulesAt(cfg, t2)
+        const idx1 = r1.opFork === undefined ? -1 : OP_FORKS.indexOf(r1.opFork)
+        const idx2 = r2.opFork === undefined ? -1 : OP_FORKS.indexOf(r2.opFork)
+        if (idx1 > idx2) return false
+        if (r1.b20Version > r2.b20Version) return false
+        if (r1.p256Verify && !r2.p256Verify) return false
+        if (r1.isShanghai && !r2.isShanghai) return false
+        if (r1.isCancun && !r2.isCancun) return false
+        if (r1.isPrague && !r2.isPrague) return false
+        if (r1.isOsaka && !r2.isOsaka) return false
+      }
+      return true
+    },
+  )
+
+  it.prop(
+    "EIP-1559 effectiveGasPrice always lies in [baseFee, maxFeePerGas] and equals baseFee + min(tip, maxFee - baseFee)",
+    { baseFee: GasValueInt, headroom: GasValueInt, tip: GasValueInt },
+    ({ baseFee, headroom, tip }) => {
+      const bf = safeBigInt(baseFee)
+      const hr = safeBigInt(headroom)
+      const maxFee = bf + hr
+      const priority = safeBigInt(tip)
+      const eff = effectiveGasPrice(bf, undefined, maxFee, priority)
+      const expected = bf + (priority < hr ? priority : hr)
+      return eff >= bf && eff <= maxFee && eff === expected
+    },
+  )
+
+  it.prop(
+    "intrinsicGas respects base minimums and strictly increases on appended calldata bytes",
+    {
+      bytes: ByteArraySchema,
+      isCreate: Schema.Boolean,
+      isShanghai: Schema.Boolean,
+      accessAddrs: SmallCountInt,
+      accessSlots: SmallCountInt,
+      authCount: SmallCountInt,
+    },
+    ({ bytes, isCreate, isShanghai, accessAddrs, accessSlots, authCount }) => {
+      const input = new Uint8Array(bytes)
+      const base = intrinsicGas(input, isCreate, isShanghai, accessAddrs, accessSlots, authCount)
+      const minCost = isCreate ? 53_000n : 21_000n
+      if (base < minCost) return false
+      const withZero = new Uint8Array(input.length + 1)
+      withZero.set(input)
+      withZero[input.length] = 0
+      const withNonZero = new Uint8Array(input.length + 1)
+      withNonZero.set(input)
+      withNonZero[input.length] = 0xab
+      const gZero = intrinsicGas(withZero, isCreate, isShanghai, accessAddrs, accessSlots, authCount)
+      const gNonZero = intrinsicGas(withNonZero, isCreate, isShanghai, accessAddrs, accessSlots, authCount)
+      return gZero >= base + 4n && gNonZero >= base + 16n && gNonZero - gZero === 12n
+    },
+  )
+
+  it.prop(
+    "decodeCallResponse never throws on arbitrary malformed byte buffers",
+    { bytes: ByteArraySchema },
+    ({ bytes }) => {
+      const decoded = decodeCallResponse(new Uint8Array(bytes))
+      return typeof decoded.ok === "boolean"
+    },
+  )
+
+  it("guards Base B20 and Cobalt precompiles by version and resolves known chain configs", () => {
+    assert.strictEqual(chainConfigForId(8453n).name, "Base")
+    assert.strictEqual(chainConfigForId(84532n).name, "Base Sepolia")
+    assert.strictEqual(chainConfigForId(1n).name, "Ethereum")
+    assert.strictEqual(chainConfigForId(999_999n).isOpStack, false)
+
+    const b20Factory = "0xb20f000000000000000000000000000000000000"
+    const b20Token = "0xb20000000000000000001234567890abcdef1234"
+    const nonceManager = "0x813000000000000000000000000000000000aa01"
+    const txContext = "0x813000000000000000000000000000000000aa02"
+
+    assert.strictEqual(isB20Address(b20Factory), true)
+    assert.strictEqual(isB20Address(b20Token), true)
+    assert.strictEqual(isB20Address(nonceManager), false)
+
+    assert.strictEqual(isGuardedPrecompile(b20Factory, 0), false)
+    assert.strictEqual(isGuardedPrecompile(b20Factory, 1), true)
+    assert.strictEqual(isGuardedPrecompile(nonceManager, 1), false)
+    assert.strictEqual(isGuardedPrecompile(nonceManager, 2), true)
+    assert.strictEqual(isGuardedPrecompile(txContext, 2), true)
   })
 })

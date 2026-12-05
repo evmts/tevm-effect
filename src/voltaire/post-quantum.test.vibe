@@ -1,10 +1,14 @@
 import { assert, describe, it } from "@effect/vitest"
+import { Schema } from "effect"
 import { AnvilCommon, Signer, TevmCoreLive } from "../index.vibe"
 import { ZevmBackendMemory } from "../testing/index.vibe"
+import { safeBigInt } from "../testing/math.ts"
 import type { Hex } from "../types.vibe"
 import { PostQuantumCrypto, PostQuantumCryptoLive, SignerLeanSphincs, SignerMlDsa } from "./index.vibe"
 
 const TestCore = Layer.provideMerge(TevmCoreLive, Layer.merge(AnvilCommon, ZevmBackendMemory))
+const NonNegInt = Schema.Int.check(Schema.isBetween({ minimum: 0, maximum: 1_000_000 }))
+const ByteArray = Schema.Array(Schema.Int.check(Schema.isBetween({ minimum: 0, maximum: 255 })))
 
 describe("PostQuantumCrypto & PQ Signer Layers", () => {
   it.effect("signs and verifies ML-DSA-44, ML-KEM-768, LeanSphincs, and EIP-8141 FrameTransaction", effect () => {
@@ -151,4 +155,139 @@ describe("PostQuantumCrypto & PQ Signer Layers", () => {
       }
     }
   }, 30_000)
+
+  it.effect.prop(
+    "EIP-8141 signingHash is strictly invariant to verify-frame data and sensitive to sender/nonce fields",
+    {
+      chainId: NonNegInt,
+      nonceKey: NonNegInt,
+      nonce: NonNegInt,
+      verifyA: ByteArray,
+      verifyB: ByteArray,
+      senderData: ByteArray,
+    },
+    effect ({ chainId, nonceKey, nonce, verifyA, verifyB, senderData }) => {
+      const sender = "0x0000000000000000000000000000000000001111" as const
+      const target = "0x0000000000000000000000000000000000002222" as const
+      provide PostQuantumCryptoLive {
+        const pq = try PostQuantumCrypto
+        const txA = try pq.buildFrameTransaction({
+          chainId: safeBigInt(chainId),
+          nonceKey: safeBigInt(nonceKey),
+          nonce: safeBigInt(nonce),
+          sender,
+          maxPriorityFeePerGas: 1n,
+          maxFeePerGas: 10n,
+          frames: [
+            { mode: "verify", target: sender, gasLimit: 100_000n, data: new Uint8Array(verifyA) },
+            { mode: "sender", target, gasLimit: 50_000n, data: new Uint8Array(senderData) },
+          ],
+        })
+        const txB = try pq.buildFrameTransaction({
+          chainId: safeBigInt(chainId),
+          nonceKey: safeBigInt(nonceKey),
+          nonce: safeBigInt(nonce),
+          sender,
+          maxPriorityFeePerGas: 1n,
+          maxFeePerGas: 10n,
+          frames: [
+            { mode: "verify", target: sender, gasLimit: 100_000n, data: new Uint8Array(verifyB) },
+            { mode: "sender", target, gasLimit: 50_000n, data: new Uint8Array(senderData) },
+          ],
+        })
+        const txNextNonce = try pq.buildFrameTransaction({
+          chainId: safeBigInt(chainId),
+          nonceKey: safeBigInt(nonceKey),
+          nonce: safeBigInt(nonce) + 1n,
+          sender,
+          maxPriorityFeePerGas: 1n,
+          maxFeePerGas: 10n,
+          frames: [
+            { mode: "verify", target: sender, gasLimit: 100_000n, data: new Uint8Array(verifyA) },
+            { mode: "sender", target, gasLimit: 50_000n, data: new Uint8Array(senderData) },
+          ],
+        })
+        try Effect.try(() => {
+          assert.strictEqual(txA.serialized[0], 0x06)
+          assert.strictEqual(txA.signingHash, txB.signingHash)
+          assert.notStrictEqual(txA.signingHash, txNextNonce.signingHash)
+        })
+      }
+    },
+  )
+
+  it.effect("exercises ML-DSA-65/87 context separation, ML-KEM-512/1024, and typed validation errors", effect () => {
+    provide PostQuantumCryptoLive {
+      const pq = try PostQuantumCrypto
+      const msg = new TextEncoder().encode("domain-separated-hegota")
+      const ctxA = new TextEncoder().encode("ctx-a")
+      const ctxB = new TextEncoder().encode("ctx-b")
+
+      for (const level of ["65", "87"] as const) {
+        const kp = try pq.mlDsaKeygen(level)
+        const sig = try pq.mlDsaSign(level, msg, kp.secretKey, ctxA)
+        const valid = try pq.mlDsaVerify(level, sig, msg, kp.publicKey, ctxA)
+        const wrongCtx = try pq.mlDsaVerify(level, sig, msg, kp.publicKey, ctxB)
+        const wrongLen = try pq.mlDsaVerify(level, new Uint8Array([1, 2]), msg, kp.publicKey)
+        try Effect.try(() => {
+          assert.strictEqual(valid, true)
+          assert.strictEqual(wrongCtx, false)
+          assert.strictEqual(wrongLen, false)
+        })
+      }
+
+      for (const level of ["512", "1024"] as const) {
+        const kem = try pq.mlKemKeygen(level)
+        const enc = try pq.mlKemEncapsulate(level, kem.publicKey)
+        const dec = try pq.mlKemDecapsulate(level, enc.cipherText, kem.secretKey)
+        try Effect.try(() => assert.deepStrictEqual(dec, enc.sharedSecret))
+      }
+
+      // Typed CodecError on invalid key sizes & out-of-range EIP-8141 fields
+      const badSeedTag = pq.mlDsaKeygen("44", new Uint8Array(10)) catch (e) => e._tag
+      const badKemTag = pq.mlKemDecapsulate("512", new Uint8Array(4), new Uint8Array(4)) catch (e) => e._tag
+      const emptyFramesTag = pq.buildFrameTransaction({
+        chainId: 1n,
+        nonce: 0n,
+        sender: "0x0000000000000000000000000000000000001111",
+        maxPriorityFeePerGas: 1n,
+        maxFeePerGas: 10n,
+        frames: [],
+      }) catch (e) => e._tag
+      const badSchemeTag = pq.buildFrameTransaction({
+        chainId: 1n,
+        nonce: 0n,
+        sender: "0x0000000000000000000000000000000000001111",
+        maxPriorityFeePerGas: 1n,
+        maxFeePerGas: 10n,
+        frames: [
+          {
+            mode: "default",
+            target: "0x0000000000000000000000000000000000002222",
+            gasLimit: 50_000n,
+            data: new Uint8Array(),
+          },
+        ],
+        claims: [
+          { scheme: 256, dataHash: `0x${"".padStart(64, "aa")}` as Hex, vkHash: `0x${"".padStart(64, "bb")}` as Hex },
+        ],
+      }) catch (e) => e._tag
+
+      // Invalid SignerMlDsa / SignerLeanSphincs secret key/seed -> InvalidConfigError
+      const badMlDsaSigner = Effect.provide(Signer, Layer.provide(SignerMlDsa("44", new Uint8Array(8)), TestCore)) catch (
+        e,
+      ) => e._tag
+      const badSphincsSigner = Effect.provide(Signer, Layer.provide(SignerLeanSphincs(new Uint8Array(8)), TestCore))
+        catch (e) => e._tag
+
+      try Effect.try(() => {
+        assert.strictEqual(badSeedTag, "CodecError")
+        assert.strictEqual(badKemTag, "CodecError")
+        assert.strictEqual(emptyFramesTag, "CodecError")
+        assert.strictEqual(badSchemeTag, "CodecError")
+        assert.strictEqual(badMlDsaSigner, "InvalidConfigError")
+        assert.strictEqual(badSphincsSigner, "InvalidConfigError")
+      })
+    }
+  })
 })

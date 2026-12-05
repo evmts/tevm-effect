@@ -608,6 +608,12 @@ export const ZevmBackendMemory = Layer.succeed(ZevmBackend, {
         for (const a of snap.impersonated) impersonated.add(a)
         autoImpersonate = snap.autoImpersonate
         miningMode = snap.miningMode
+        const targetId = parseHexBigInt(sid, 0n)
+        for (const existingSid of Array.from(snapshots.keys())) {
+          if (parseHexBigInt(existingSid, 0n) >= targetId) {
+            snapshots.delete(existingSid)
+          }
+        }
         return ok(true)
       }
       if (method === "zevm_impersonateAccount" || method === "anvil_impersonateAccount") {

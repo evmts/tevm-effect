@@ -1,0 +1,220 @@
+import { assert, describe, it } from "@effect/vitest"
+import { Schema } from "effect"
+import {
+  AnvilCommon,
+  classifyRpcError,
+  Common,
+  formatBlockSelector,
+  getBalance,
+  getChainId,
+  hexToUtf8,
+  makeCommonLayer,
+  parseQuantityHex,
+  Signer,
+  SignerImpersonated,
+  SignerManagedAccount,
+  testTransport,
+  tevmSetBalance,
+  TevmCoreLive,
+  toQuantityHex,
+  toTransportError,
+  Transport,
+  TransportError,
+  utf8ToHex,
+  withSnapshot,
+  withTransportCache,
+  withTransportHooks,
+} from "../index.vibe"
+import type { Hex } from "../types.vibe"
+import { DEFAULT_DEV_ACCOUNTS, ZevmBackendMemory } from "../testing/index.vibe"
+import { safeBigInt } from "../testing/math.ts"
+
+const MemoryTevm = Layer.provideMerge(
+  TevmCoreLive,
+  Layer.merge(AnvilCommon, ZevmBackendMemory),
+)
+
+const NonNegativeSafeInt = Schema.Int.check(Schema.isBetween({ minimum: 0, maximum: 1_000_000_000 }))
+const NonNegativeBigInt = Schema.Int.check(Schema.isBetween({ minimum: 0, maximum: 1_000_000 }))
+
+describe("Property-based encoding & RPC error laws", () => {
+  it.effect.prop(
+    "toQuantityHex and parseQuantityHex form an exact bijection on non-negative integers",
+    { n: NonNegativeSafeInt, hi: NonNegativeBigInt },
+    effect ({ n, hi }) => {
+      const numHex = toQuantityHex(n)
+      const parsedNum = try parseQuantityHex(numHex)
+      const big = (safeBigInt(hi) << 64n) | safeBigInt(n)
+      const bigHex = toQuantityHex(big)
+      const parsedBig = try parseQuantityHex(bigHex)
+      try Effect.try(() => {
+        assert.match(numHex, /^0x(0|[1-9a-f][0-9a-f]*)$/)
+        assert.strictEqual(parsedNum, safeBigInt(n))
+        assert.match(bigHex, /^0x(0|[1-9a-f][0-9a-f]*)$/)
+        assert.strictEqual(parsedBig, big)
+        assert.strictEqual(formatBlockSelector(big), bigHex)
+      })
+    },
+  )
+
+  it.effect.prop(
+    "utf8ToHex and hexToUtf8 round-trip arbitrary well-formed Unicode strings (1- to 4-byte UTF-8)",
+    {
+      codepoints: Schema.Array(Schema.Int.check(Schema.isBetween({ minimum: 0, maximum: 0x10ffff }))),
+    },
+    effect ({ codepoints }) => {
+      // Map surrogate range [0xD800, 0xDFFF] into valid Unicode scalar values
+      const scalars = codepoints.map((cp) => (cp >= 0xd800 && cp <= 0xdfff ? cp - 0xd800 : cp))
+      const text = try Effect.try(() => String.fromCodePoint(...scalars))
+      const hex = utf8ToHex(text)
+      const decoded = try hexToUtf8(hex)
+      try Effect.try(() => {
+        assert.match(hex, /^0x([0-9a-f]{2})*$/)
+        assert.strictEqual(decoded, text)
+      })
+    },
+  )
+
+  it.effect("rejects malformed hex quantities and invalid UTF-8 bytes with CodecError", effect () => {
+    const badQty1 = parseQuantityHex("") catch (e) => e._tag
+    const badQty2 = parseQuantityHex("1234") catch (e) => e._tag
+    const badQty3 = parseQuantityHex("0xzz") catch (e) => e._tag
+    const oddHex = hexToUtf8("0x123" as Hex) catch (e) => e._tag
+    const invalidUtf8 = hexToUtf8("0xfffe" as Hex) catch (e) => e._tag
+    try Effect.try(() => {
+      assert.strictEqual(badQty1, "CodecError")
+      assert.strictEqual(badQty2, "CodecError")
+      assert.strictEqual(badQty3, "CodecError")
+      assert.strictEqual(oddHex, "CodecError")
+      assert.strictEqual(invalidUtf8, "CodecError")
+    })
+  })
+
+  it("classifyRpcError -> toTransportError preserves exact JSON-RPC error codes", () => {
+    const cases: readonly { readonly code: number; readonly message: string; readonly expectedTag: string }[] = [
+      { code: -32700, message: "Parse error", expectedTag: "JsonRpcParseError" },
+      { code: -32600, message: "Invalid request", expectedTag: "JsonRpcInvalidRequestError" },
+      { code: -32601, message: "Method not found", expectedTag: "JsonRpcMethodNotFoundError" },
+      { code: -32602, message: "Invalid params", expectedTag: "JsonRpcInvalidParamsError" },
+      { code: -32010, message: "Mode unsupported", expectedTag: "ModeUnsupportedError" },
+      { code: -32011, message: "Light not ready", expectedTag: "LightNotReadyError" },
+      { code: -32014, message: "Proof failed", expectedTag: "ProofVerificationError" },
+      { code: -32015, message: "Malformed proof", expectedTag: "MalformedUpstreamProofError" },
+      { code: -32000, message: "Gas limit exceeded", expectedTag: "GasCapExceededError" },
+      { code: 3, message: "execution reverted", expectedTag: "ExecutionRevertedError" },
+      { code: -32603, message: "Internal error", expectedTag: "JsonRpcInternalError" },
+    ]
+    for (const c of cases) {
+      const rpcErr = classifyRpcError("eth_call", { code: c.code, message: c.message })
+      assert.strictEqual(rpcErr._tag, c.expectedTag)
+      const transportErr = toTransportError("test", "eth_call", rpcErr)
+      assert.strictEqual(transportErr._tag, "TransportError")
+      assert.strictEqual(transportErr.code, c.code)
+      assert.strictEqual(transportErr.cause, rpcErr)
+    }
+  })
+})
+
+describe("Effect service edge cases & resource-safety guarantees", () => {
+  it.effect("withSnapshot reverts EVM state even when the inner fiber is interrupted", effect () => {
+    provide MemoryTevm {
+      const addr = "0x0000000000000000000000000000000000007777" as const
+      try tevmSetBalance(addr, 500n)
+      const mutated = try Deferred.make<void>()
+
+      const fib = fork withSnapshot(
+        effect {
+          try tevmSetBalance(addr, 999_999n)
+          try Deferred.succeed(mutated, undefined)
+          try Effect.never
+        },
+      )
+
+      try Deferred.await(mutated)
+      const duringBal = try getBalance(addr)
+      try Effect.try(() => assert.strictEqual(duringBal, 999_999n))
+
+      try Fiber.interrupt(fib)
+      const afterInterruptBal = try getBalance(addr)
+      try Effect.try(() => assert.strictEqual(afterInterruptBal, 500n))
+    }
+  })
+
+  it.effect("validates every Common ChainSpec invariant with typed InvalidConfigError", effect () => {
+    const badSpecs = [
+      makeCommonLayer({ blockTimeMs: -1 }),
+      makeCommonLayer({ blockGasLimit: 0n }),
+      makeCommonLayer({ mining: { mode: "interval", intervalSeconds: 0 } }),
+      makeCommonLayer({ fork: { url: "ws://invalid.local" } }),
+      makeCommonLayer({ fork: { url: "https://rpc.example", blockNumber: -5n } }),
+      makeCommonLayer({ fork: { url: "https://rpc.example", blockNumber: -1 } }),
+    ]
+    for (const layer of badSpecs) {
+      const tag = Effect.provide(Common, layer) catch (e) => e._tag
+      try Effect.try(() => assert.strictEqual(tag, "InvalidConfigError"))
+    }
+  })
+
+  it.effect("enforces SignerManagedAccount bounds and SignerImpersonated error paths", effect () => {
+    const outOfRangeLayer = Layer.provide(SignerManagedAccount(99), MemoryTevm)
+    const rangeTag = Effect.provide(Signer, outOfRangeLayer) catch (e) => e._tag
+    try Effect.try(() => assert.strictEqual(rangeTag, "InvalidConfigError"))
+
+    const whale = "0x0000000000000000000000000000000000001119" as const
+    const impLayer = Layer.provide(SignerImpersonated(whale), MemoryTevm)
+    provide impLayer {
+      const signer = try Signer
+      const signMsgTag = signer.signMessage("0x1234") catch (e) => e._tag
+      const signTxTag = signer.signTransaction({ to: DEFAULT_DEV_ACCOUNTS[0], value: 1n }) catch (e) => e._tag
+      try Effect.try(() => {
+        assert.strictEqual(signMsgTag, "TransportError")
+        assert.strictEqual(signTxTag, "TransportError")
+      })
+    }
+  })
+
+  it.effect("invokes withTransportHooks onError and evicts oldest entries in withTransportCache", effect () => {
+    const errorMethods: string[] = []
+    const failing = testTransport(effect (method) => {
+      throw new TransportError({ transport: "broken", method, message: "boom" })
+    })
+    const hooked = Layer.provide(
+      withTransportHooks({
+        effect onError(info) {
+          errorMethods.push(info.method)
+        },
+      }),
+      failing,
+    )
+    provide hooked {
+      const tag = getChainId() catch (e) => e._tag
+      try Effect.try(() => {
+        assert.strictEqual(tag, "TransportError")
+        assert.deepStrictEqual(errorMethods, ["eth_chainId"])
+      })
+    }
+
+    // Cache eviction at maxEntries = 2
+    let underlyingCalls = 0
+    const counting = testTransport(effect (method, params) => {
+      underlyingCalls++
+      return `${method}:${String(params[0] ?? "")}`
+    })
+    const smallCache = Layer.provide(
+      withTransportCache({ maxEntries: 2, extraMethods: ["custom_read"] }),
+      counting,
+    )
+    provide smallCache {
+      const transport = try Transport
+      try transport.request("custom_read", ["k1"])
+      try transport.request("custom_read", ["k2"])
+      // k1 is still cached -> underlyingCalls stays 2
+      try transport.request("custom_read", ["k1"])
+      try Effect.try(() => assert.strictEqual(underlyingCalls, 2))
+      // Inserting k3 evicts oldest entry (k1)
+      try transport.request("custom_read", ["k3"])
+      try transport.request("custom_read", ["k1"])
+      try Effect.try(() => assert.strictEqual(underlyingCalls, 4))
+    }
+  })
+})

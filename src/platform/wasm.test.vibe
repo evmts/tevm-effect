@@ -1,0 +1,60 @@
+import { assert, describe, it } from "@effect/vitest"
+import { ZevmBackend } from "../index.vibe"
+import { ZevmBackendWasm } from "./wasm.vibe"
+
+// Minimal valid empty WebAssembly module: magic (\0asm) + version 1
+const EMPTY_WASM_MODULE_BYTES = new Uint8Array([0x00, 0x61, 0x73, 0x6d, 0x01, 0x00, 0x00, 0x00])
+
+describe("@tevm/effect/platform/wasm (ZevmBackendWasm)", () => {
+  it.effect("fails with ZevmBindingError when no module, bytes, or url option is provided", effect () => {
+    const tag = Effect.provide(ZevmBackend, ZevmBackendWasm({})) catch (e) => e._tag
+    try Effect.try(() => assert.strictEqual(tag, "ZevmBindingError"))
+  })
+
+  it.effect("fails with ZevmBindingError on malformed WebAssembly bytes", effect () => {
+    const badBytes = new Uint8Array([0xde, 0xad, 0xbe, 0xef])
+    const tag = Effect.provide(ZevmBackend, ZevmBackendWasm({ bytes: badBytes })) catch (e) => e._tag
+    try Effect.try(() => assert.strictEqual(tag, "ZevmBindingError"))
+  })
+
+  it.effect("validates metadata, rejects unsupported light client, and rejects modules missing reactor exports", effect () => {
+    provide ZevmBackendWasm({ bytes: EMPTY_WASM_MODULE_BYTES }) {
+      const backend = try ZevmBackend
+      const ver = try backend.version()
+      const abi = try backend.abiVersion()
+      try Effect.try(() => {
+        assert.strictEqual(backend.name, "zevm-wasm")
+        assert.strictEqual(ver, "wasm")
+        assert.strictEqual(abi, 1)
+      })
+
+      // Light client is explicitly unsupported on WASM backend
+      const lightRes = Effect.as(
+        backend.createLightClient({
+          network: "mainnet",
+          beaconRpcUrl: "https://beacon.invalid",
+          executionRpcUrl: "https://exec.invalid",
+        }),
+        "ok",
+      ) catch (e) => `${e._tag}:${e.reason}`
+      try Effect.try(() => {
+        assert.strictEqual(lightRes.startsWith("ZevmBindingError:"), true)
+        assert.strictEqual(lightRes.includes("not supported"), true)
+      })
+
+      // Invalid chainId fails cleanly with ZevmBindingError
+      const badChainRes = Effect.as(backend.createNode({ chainId: 0 }), "ok") catch (e) => `${e._tag}:${e.reason}`
+      try Effect.try(() => {
+        assert.strictEqual(badChainRes.startsWith("ZevmBindingError:"), true)
+        assert.strictEqual(badChainRes.includes("chainId"), true)
+      })
+
+      // Empty WASM module lacks zevm reactor exports -> rejected by isZevmWasmExports guard
+      const missingRes = Effect.as(backend.createNode({ chainId: 31337 }), "ok") catch (e) => `${e._tag}:${e.reason}`
+      try Effect.try(() => {
+        assert.strictEqual(missingRes.startsWith("ZevmBindingError:"), true)
+        assert.strictEqual(missingRes.includes("missing required reactor exports"), true)
+      })
+    }
+  })
+})
