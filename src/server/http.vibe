@@ -4,7 +4,7 @@
 // via `HttpRouter.toHttpEffect` without opening a socket.
 
 import { HttpRouter, HttpServerRequest, HttpServerResponse } from "effect/http"
-import { parseJson } from "../hex.vibe"
+import { parseJson, stringifyJson } from "../hex.vibe"
 import { Transport } from "../services/transport.vibe"
 
 export interface JsonRpcHttpServerOptions {
@@ -19,6 +19,7 @@ export interface JsonRpcHttpServerOptions {
 }
 
 const DEFAULT_MAX_BODY_SIZE = 8_388_608
+const INTERNAL_ERROR_PAYLOAD = `{"jsonrpc":"2.0","id":null,"error":{"code":-32603,"message":"Internal error"}}`
 
 function withCorsHeaders(response: HttpServerResponse.HttpServerResponse, cors: boolean) {
   if (!cors) return response
@@ -69,14 +70,14 @@ export function makeJsonRpcHttpRouter(options: JsonRpcHttpServerOptions = {}) {
     }
 
     const rawResponse = (transport.rpc(bodyText)) catch effect (err) => {
-      const errorPayload = JSON.stringify({
+      const errorPayload = stringifyJson({
         jsonrpc: "2.0",
         id: null,
         error: {
           code: err.code ?? -32603,
           message: err.message,
         },
-      })
+      }) catch () => INTERNAL_ERROR_PAYLOAD
       return errorPayload
     }
 

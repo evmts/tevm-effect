@@ -18,8 +18,8 @@ importers:
         specifier: 4.1.1
         version: 4.1.1
       vibelang-runtime:
-        specifier: 0.0.13
-        version: 0.0.13(@effect/platform-node@4.1.1(effect@4.1.1)(redis@6.3.1(@opentelemetry/api@1.9.1)))(effect@4.1.1)
+        specifier: 0.0.15
+        version: 0.0.15(@effect/platform-node@4.1.1(effect@4.1.1)(redis@6.3.1(@opentelemetry/api@1.9.1)))(effect@4.1.1)
     devDependencies:
       '@effect/platform-node':
         specifier: 4.1.1
@@ -32,10 +32,10 @@ importers:
         version: 0.1.0
       '@smthrs/cli':
         specifier: 1.0.0-rc.18
-        version: 1.0.0-rc.18(@anthropic-ai/sdk@1.12.0(zod@4.6.7))(@effect/platform-node@4.1.1(effect@4.1.1)(redis@6.3.1(@opentelemetry/api@1.9.1)))(@effect/sql-pg@4.1.1(effect@4.1.1))(@effect/sql-sqlite-node@4.1.1(effect@4.1.1))(@effect/vitest@4.1.1(effect@4.1.1)(vitest@5.1.0(@opentelemetry/api@1.9.1)(@types/node@22.20.5)(vite@8.3.5(@types/node@22.20.5)(esbuild@0.28.2)(tsx@4.23.13)(yaml@2.9.0))))(@modelcontextprotocol/sdk@1.32.2(@cfworker/json-schema@4.1.6)(zod@4.6.7))(@opentelemetry/api-logs@0.222.0)(@opentelemetry/api@1.9.1)(@opentelemetry/resources@2.11.0(@opentelemetry/api@1.9.1))(@opentelemetry/semantic-conventions@1.45.0)(effect@4.1.1)(react-devtools-core@7.0.1)(rolldown@1.2.19)(vibelang@0.0.13(effect@4.1.1)(typescript@5.9.3))(vite@8.3.5(@types/node@22.20.5)(esbuild@0.28.2)(tsx@4.23.13)(yaml@2.9.0))(vitest@5.1.0(@opentelemetry/api@1.9.1)(@types/node@22.20.5)(vite@8.3.5(@types/node@22.20.5)(esbuild@0.28.2)(tsx@4.23.13)(yaml@2.9.0)))(web-tree-sitter@0.25.10)(zod@4.6.7)
+        version: 1.0.0-rc.18(@anthropic-ai/sdk@1.12.0(zod@4.6.7))(@effect/platform-node@4.1.1(effect@4.1.1)(redis@6.3.1(@opentelemetry/api@1.9.1)))(@effect/sql-pg@4.1.1(effect@4.1.1))(@effect/sql-sqlite-node@4.1.1(effect@4.1.1))(@effect/vitest@4.1.1(effect@4.1.1)(vitest@5.1.0(@opentelemetry/api@1.9.1)(@types/node@22.20.5)(vite@8.3.5(@types/node@22.20.5)(esbuild@0.28.2)(tsx@4.23.13)(yaml@2.9.0))))(@modelcontextprotocol/sdk@1.32.2(@cfworker/json-schema@4.1.6)(zod@4.6.7))(@opentelemetry/api-logs@0.222.0)(@opentelemetry/api@1.9.1)(@opentelemetry/resources@2.11.0(@opentelemetry/api@1.9.1))(@opentelemetry/semantic-conventions@1.45.0)(effect@4.1.1)(react-devtools-core@7.0.1)(rolldown@1.2.19)(vibelang@0.0.15(effect@4.1.1)(typescript@5.9.3))(vite@8.3.5(@types/node@22.20.5)(esbuild@0.28.2)(tsx@4.23.13)(yaml@2.9.0))(vitest@5.1.0(@opentelemetry/api@1.9.1)(@types/node@22.20.5)(vite@8.3.5(@types/node@22.20.5)(esbuild@0.28.2)(tsx@4.23.13)(yaml@2.9.0)))(web-tree-sitter@0.25.10)(zod@4.6.7)
       '@smthrs/targets':
         specifier: 1.0.0-rc.18
-        version: 1.0.0-rc.18(@effect/platform-node@4.1.1(effect@4.1.1)(redis@6.3.1(@opentelemetry/api@1.9.1)))(@effect/sql-pg@4.1.1(effect@4.1.1))(@effect/sql-sqlite-node@4.1.1(effect@4.1.1))(@effect/vitest@4.1.1(effect@4.1.1)(vitest@5.1.0(@opentelemetry/api@1.9.1)(@types/node@22.20.5)(vite@8.3.5(@types/node@22.20.5)(esbuild@0.28.2)(tsx@4.23.13)(yaml@2.9.0))))(@opentelemetry/api-logs@0.222.0)(@opentelemetry/api@1.9.1)(@opentelemetry/resources@2.11.0(@opentelemetry/api@1.9.1))(@opentelemetry/semantic-conventions@1.45.0)(effect@4.1.1)(rolldown@1.2.19)(vibelang@0.0.13(effect@4.1.1)(typescript@5.9.3))(vite@8.3.5(@types/node@22.20.5)(esbuild@0.28.2)(tsx@4.23.13)(yaml@2.9.0))(vitest@5.1.0(@opentelemetry/api@1.9.1)(@types/node@22.20.5)(vite@8.3.5(@types/node@22.20.5)(esbuild@0.28.2)(tsx@4.23.13)(yaml@2.9.0)))
+        version: 1.0.0-rc.18(@effect/platform-node@4.1.1(effect@4.1.1)(redis@6.3.1(@opentelemetry/api@1.9.1)))(@effect/sql-pg@4.1.1(effect@4.1.1))(@effect/sql-sqlite-node@4.1.1(effect@4.1.1))(@effect/vitest@4.1.1(effect@4.1.1)(vitest@5.1.0(@opentelemetry/api@1.9.1)(@types/node@22.20.5)(vite@8.3.5(@types/node@22.20.5)(esbuild@0.28.2)(tsx@4.23.13)(yaml@2.9.0))))(@opentelemetry/api-logs@0.222.0)(@opentelemetry/api@1.9.1)(@opentelemetry/resources@2.11.0(@opentelemetry/api@1.9.1))(@opentelemetry/semantic-conventions@1.45.0)(effect@4.1.1)(rolldown@1.2.19)(vibelang@0.0.15(effect@4.1.1)(typescript@5.9.3))(vite@8.3.5(@types/node@22.20.5)(esbuild@0.28.2)(tsx@4.23.13)(yaml@2.9.0))(vitest@5.1.0(@opentelemetry/api@1.9.1)(@types/node@22.20.5)(vite@8.3.5(@types/node@22.20.5)(esbuild@0.28.2)(tsx@4.23.13)(yaml@2.9.0)))
       '@tevm/voltaire':
         specifier: ^0.4.0
         version: 0.4.0(@noble/hashes@1.8.0)(abitype@1.3.0(typescript@5.9.3)(zod@4.6.7))(react-dom@19.3.1(react@19.3.1))(react@19.3.1)(typescript@5.9.3)(zod@4.6.7)
@@ -43,11 +43,11 @@ importers:
         specifier: ^22.15.0
         version: 22.20.5
       vibelang:
-        specifier: 0.0.13
-        version: 0.0.13(effect@4.1.1)(typescript@5.9.3)
+        specifier: 0.0.15
+        version: 0.0.15(effect@4.1.1)(typescript@5.9.3)
       vibelang-vite:
-        specifier: 0.0.13
-        version: 0.0.13(vibelang@0.0.13(effect@4.1.1)(typescript@5.9.3))(vite@8.3.5(@types/node@22.20.5)(esbuild@0.28.2)(tsx@4.23.13)(yaml@2.9.0))
+        specifier: 0.0.15
+        version: 0.0.15(vibelang@0.0.15(effect@4.1.1)(typescript@5.9.3))(vite@8.3.5(@types/node@22.20.5)(esbuild@0.28.2)(tsx@4.23.13)(yaml@2.9.0))
       vite:
         specifier: 8.3.5
         version: 8.3.5(@types/node@22.20.5)(esbuild@0.28.2)(tsx@4.23.13)(yaml@2.9.0)
@@ -317,6 +317,21 @@ packages:
     resolution: {integrity: sha512-i5yc2BcaLYX8MpvkfCSdIrbEic84AF1t7dKgJCB40m6ckxPUFygMkujfAGHLY4NNE+Q9i9RmRx6N0AiUBwcNVg==}
     cpu: [x64]
     os: [win32]
+
+  '@effect/ai-anthropic@4.1.6':
+    resolution: {integrity: sha512-hYccGaacJhol7C3d4jk/9QoBMgJEXBOHk8OmOonkFA9aA1/6sgWMM2oC0Zy8c4V4rhqrbsKnJap3lGxKC2n90A==}
+    peerDependencies:
+      effect: ^4.1.6
+
+  '@effect/ai-openai-compat@4.1.6':
+    resolution: {integrity: sha512-vvPPwk1WknhyRtmKZmdrMYcswra172199fuh1kqe4C1m/9L0fYpVUHLnxyzhpiDblPUZuY1YbUk+XCRxX74YyA==}
+    peerDependencies:
+      effect: ^4.1.6
+
+  '@effect/ai-openai@4.1.6':
+    resolution: {integrity: sha512-KpkHNXqwayQRjPD7G6QeUyg+VallG2vp1fdX0tIS+NosKetqWOHAtQDKAis653qh/sno3hL17vjTu4RBshQLiw==}
+    peerDependencies:
+      effect: ^4.1.6
 
   '@effect/opentelemetry@4.1.1':
     resolution: {integrity: sha512-JmygxQy2BLHekSZk81gtFIUJOw7X9c8OoUslnFLH5Q7XghkoEU1MB9Lt2M/aKvOruzAWwf7OvPv7fGI7AJokiQ==}
@@ -1070,13 +1085,13 @@ packages:
     peerDependencies:
       effect: 4.1.1
 
-  '@smthrs/cli-win32-arm64@0.0.13':
-    resolution: {integrity: sha512-ECPl7VZY2EG30DLJ5W31qcT22Wf0tcY2R8X0a+pTniTl+1H3BxYJSR63NklEeb5UezyTwxK8eHI0wFyr4slZhQ==}
+  '@smthrs/cli-win32-arm64@0.0.15':
+    resolution: {integrity: sha512-8E8rNKen2N1gYR0WCtKtA7isKQ7a2EHLVB6v5+tE8ce8x4/dx7LkEOilIoawKnTerpz7uJOVekRH5JifRoqXFA==}
     cpu: [arm64]
     os: [win32]
 
-  '@smthrs/cli-win32-x64@0.0.13':
-    resolution: {integrity: sha512-vk6fauH6w54OKelfPjHaeuhMH1YqZdzjq4zNkRL851u2GU5rgUNvuhyHmh1EmJmKpAMjtYDa/ED8jJZNIsOxBA==}
+  '@smthrs/cli-win32-x64@0.0.15':
+    resolution: {integrity: sha512-jYM40dz7IByiLc6gd5Q6Mc6I+N+Pouj3qhk8IbNbmxEh1bKoYJ0pfJwtmx7fXwbZgk9h9YqdbmnRPbuzhCDzmA==}
     cpu: [x64]
     os: [win32]
 
@@ -2771,23 +2786,23 @@ packages:
   vfile@6.0.3:
     resolution: {integrity: sha512-KzIbH/9tXat2u30jf+smMwFCsno4wHVdNmzFyL+T/L3UGqqk6JKfVqOFOZEpZSHADH1k40ab6NUIXZq422ov3Q==}
 
-  vibelang-darwin-arm64@0.0.13:
-    resolution: {integrity: sha512-lcr3SA2ENh9fIoOr4DYKAEkJu/cY19xncJ4H2J85s6pqJ32RjPK91tUy3RjqCW1KsGUS8klYnOql6GUC8T9GUg==}
+  vibelang-darwin-arm64@0.0.15:
+    resolution: {integrity: sha512-o0gzWoNJCt0NyKL7FaUfifhMJr+ZiVDAE9rUySHkaZVIZEuP6UYr1uBuqv4++BociOPXUl7pAMMxkmS3x7gP4w==}
     cpu: [arm64]
     os: [darwin]
 
-  vibelang-darwin-x64@0.0.13:
-    resolution: {integrity: sha512-yknZpAMN/fAvEUunn8rEI+sMHY0qdI/qPHdv76goP+CyoGe3vavQr5M/3JHdSoOT/QYiOFne6p06MG8oqooQfg==}
+  vibelang-darwin-x64@0.0.15:
+    resolution: {integrity: sha512-uOArJmPa1eW/CClp1yIv35msvlhJK8AL8YkTticYqVN3AsHjkDNriorvU7Dtoz5YWyeF5ukJmcvVeiDeUc9gbw==}
     cpu: [x64]
     os: [darwin]
 
-  vibelang-linux-arm64@0.0.13:
-    resolution: {integrity: sha512-iQNP1xq9E1oAKlvGq1wr5UzjsMLnzaP8nQ8gzKK8RXHRsr9C5wAPXrRFcCO9n6Pl25ASYhAGyYovb3wJVaS9sw==}
+  vibelang-linux-arm64@0.0.15:
+    resolution: {integrity: sha512-plkAsQUAfwit6uzn6+Lc+ELFj99cYlhbTGYo0VVmq7E6VDzzt1zdGRGKzSFkC1ssFC1py4aOGrNzh3M4beXruw==}
     cpu: [arm64]
     os: [linux]
 
-  vibelang-linux-x64@0.0.13:
-    resolution: {integrity: sha512-PqO0bAm2QrsWkySwF2v2XtzGiXYaYYyTwqBT3NMagk9HNSCLGC0Q9k0zBBQtg9Bk9xpiYLI0PlGYue0ocXZmsQ==}
+  vibelang-linux-x64@0.0.15:
+    resolution: {integrity: sha512-HKozUIZLOMihXlj8IIPyIRLIVZA6c2owqynbtAK/12qZnNsSQG8r0odzjsify22m31PQPGBhfSPQJ7ZUdfIUqA==}
     cpu: [x64]
     os: [linux]
 
@@ -2807,26 +2822,42 @@ packages:
       '@effect/platform-node':
         optional: true
 
+  vibelang-runtime@0.0.15:
+    resolution: {integrity: sha512-mHkVXkyQPs9R/XqyjXtA5CQPTltssHg77n5fAlAn7hiEEtSasbQcOiJBd7bOiWmI3jY9uzHrO/V55gTrtPTdVg==}
+    engines: {bun: '>=1.4', node: ^22.22.3 || >=24.11.1}
+    peerDependencies:
+      '@effect/platform-browser': ^4.1.0
+      '@effect/platform-bun': ^4.1.0
+      '@effect/platform-node': ^4.1.0
+      effect: ^4.1.0
+    peerDependenciesMeta:
+      '@effect/platform-browser':
+        optional: true
+      '@effect/platform-bun':
+        optional: true
+      '@effect/platform-node':
+        optional: true
+
   vibelang-unplugin@0.0.13:
     resolution: {integrity: sha512-YGFIYDG2IYok6fSGFdskkwL6TwAtHoVCOigXFa0AXjIgZRlLVe6WpynV/bz+wgwayNxyqpm9Ke+eJZ+r3qkbTg==}
     engines: {node: ^22.22.3 || >=24.11.1}
     peerDependencies:
       vibelang: 0.0.13
 
-  vibelang-vite@0.0.13:
-    resolution: {integrity: sha512-fzpk3UCY0zHr+wsUcaa38KZbFJ/58ug7+K/oYY3L/hR0IKH7FuubkxmhQ4Pr8Iwf3PzPxi1+N31RWNsr932rPQ==}
+  vibelang-vite@0.0.15:
+    resolution: {integrity: sha512-KbKuIdiYYzMQ7SG1KwwTY779nDRI4Mke+fxv76ULTJpdYlJ1yTguIHHQgzavPdIz0patAdk2We6z5kRq5FZ3XQ==}
     engines: {node: ^22.22.3 || >=24.11.1}
     peerDependencies:
-      vibelang: 0.0.13
+      vibelang: 0.0.15
       vite: '>=7 <9'
 
-  vibelang@0.0.13:
-    resolution: {integrity: sha512-i2Dtk7i6nuMxj8Rc0Nj+w6IspmPxYnb7ySMN5IMaL8OVNo+pLjYvYidwNiXVlnDbmI8hN+hbCCn4y7LyB6ALAA==}
+  vibelang@0.0.15:
+    resolution: {integrity: sha512-QJxXK1rUnuZMHxPREPSg4HZX33wbXNfT5NC7CBMjV8kGFr2I/zx53Of/27GB7lIBy/7WvDzb6vGmuKg45ZysXA==}
     engines: {node: ^22.22.3 || >=24.11.1}
     hasBin: true
     peerDependencies:
       '@babel/core': ^7.29.0
-      effect: 4.1.1
+      effect: ^4.1.0
       metro: '>=0.87.0'
       typescript: '*'
     peerDependenciesMeta:
@@ -3268,6 +3299,18 @@ snapshots:
 
   '@dprint/win32-x64@0.64.3':
     optional: true
+
+  '@effect/ai-anthropic@4.1.6(effect@4.1.1)':
+    dependencies:
+      effect: 4.1.1
+
+  '@effect/ai-openai-compat@4.1.6(effect@4.1.1)':
+    dependencies:
+      effect: 4.1.1
+
+  '@effect/ai-openai@4.1.6(effect@4.1.1)':
+    dependencies:
+      effect: 4.1.1
 
   '@effect/opentelemetry@4.1.1(@opentelemetry/api-logs@0.222.0)(@opentelemetry/api@1.9.1)(@opentelemetry/resources@2.11.0(@opentelemetry/api@1.9.1))(@opentelemetry/sdk-logs@0.222.0(@opentelemetry/api@1.9.1))(@opentelemetry/sdk-metrics@2.11.0(@opentelemetry/api@1.9.1))(@opentelemetry/semantic-conventions@1.45.0)(effect@4.1.1)':
     dependencies:
@@ -3887,7 +3930,7 @@ snapshots:
       '@smthrs/crypto': 1.0.0-rc.18(effect@4.1.1)
       effect: 4.1.1
 
-  '@smthrs/build-cli@1.0.0-rc.18(@effect/platform-node@4.1.1(effect@4.1.1)(redis@6.3.1(@opentelemetry/api@1.9.1)))(@effect/sql-pg@4.1.1(effect@4.1.1))(@effect/sql-sqlite-node@4.1.1(effect@4.1.1))(@effect/vitest@4.1.1(effect@4.1.1)(vitest@5.1.0(@opentelemetry/api@1.9.1)(@types/node@22.20.5)(vite@8.3.5(@types/node@22.20.5)(esbuild@0.28.2)(tsx@4.23.13)(yaml@2.9.0))))(@opentelemetry/api-logs@0.222.0)(@opentelemetry/api@1.9.1)(@opentelemetry/resources@2.11.0(@opentelemetry/api@1.9.1))(@opentelemetry/semantic-conventions@1.45.0)(effect@4.1.1)(rolldown@1.2.19)(vibelang@0.0.13(effect@4.1.1)(typescript@5.9.3))(vite@8.3.5(@types/node@22.20.5)(esbuild@0.28.2)(tsx@4.23.13)(yaml@2.9.0))(vitest@5.1.0(@opentelemetry/api@1.9.1)(@types/node@22.20.5)(vite@8.3.5(@types/node@22.20.5)(esbuild@0.28.2)(tsx@4.23.13)(yaml@2.9.0)))':
+  '@smthrs/build-cli@1.0.0-rc.18(@effect/platform-node@4.1.1(effect@4.1.1)(redis@6.3.1(@opentelemetry/api@1.9.1)))(@effect/sql-pg@4.1.1(effect@4.1.1))(@effect/sql-sqlite-node@4.1.1(effect@4.1.1))(@effect/vitest@4.1.1(effect@4.1.1)(vitest@5.1.0(@opentelemetry/api@1.9.1)(@types/node@22.20.5)(vite@8.3.5(@types/node@22.20.5)(esbuild@0.28.2)(tsx@4.23.13)(yaml@2.9.0))))(@opentelemetry/api-logs@0.222.0)(@opentelemetry/api@1.9.1)(@opentelemetry/resources@2.11.0(@opentelemetry/api@1.9.1))(@opentelemetry/semantic-conventions@1.45.0)(effect@4.1.1)(rolldown@1.2.19)(vibelang@0.0.15(effect@4.1.1)(typescript@5.9.3))(vite@8.3.5(@types/node@22.20.5)(esbuild@0.28.2)(tsx@4.23.13)(yaml@2.9.0))(vitest@5.1.0(@opentelemetry/api@1.9.1)(@types/node@22.20.5)(vite@8.3.5(@types/node@22.20.5)(esbuild@0.28.2)(tsx@4.23.13)(yaml@2.9.0)))':
     dependencies:
       '@clack/prompts': 1.7.0
       '@smthrs/build': 1.0.0-rc.18(effect@4.1.1)
@@ -3899,10 +3942,10 @@ snapshots:
       '@smthrs/journal': 1.0.0-rc.18(@effect/sql-pg@4.1.1(effect@4.1.1))(@effect/sql-sqlite-node@4.1.1(effect@4.1.1))(effect@4.1.1)
       '@smthrs/keys': 1.0.0-rc.18(effect@4.1.1)
       '@smthrs/plan': 1.0.0-rc.18(effect@4.1.1)
-      '@smthrs/platform-node': 1.0.0-rc.18(@effect/platform-node@4.1.1(effect@4.1.1)(redis@6.3.1(@opentelemetry/api@1.9.1)))(@effect/sql-pg@4.1.1(effect@4.1.1))(@effect/vitest@4.1.1(effect@4.1.1)(vitest@5.1.0(@opentelemetry/api@1.9.1)(@types/node@22.20.5)(vite@8.3.5(@types/node@22.20.5)(esbuild@0.28.2)(tsx@4.23.13)(yaml@2.9.0))))(@opentelemetry/api-logs@0.222.0)(@opentelemetry/api@1.9.1)(@opentelemetry/resources@2.11.0(@opentelemetry/api@1.9.1))(@opentelemetry/semantic-conventions@1.45.0)(effect@4.1.1)(rolldown@1.2.19)(vibelang@0.0.13(effect@4.1.1)(typescript@5.9.3))(vite@8.3.5(@types/node@22.20.5)(esbuild@0.28.2)(tsx@4.23.13)(yaml@2.9.0))(vitest@5.1.0(@opentelemetry/api@1.9.1)(@types/node@22.20.5)(vite@8.3.5(@types/node@22.20.5)(esbuild@0.28.2)(tsx@4.23.13)(yaml@2.9.0)))
+      '@smthrs/platform-node': 1.0.0-rc.18(@effect/platform-node@4.1.1(effect@4.1.1)(redis@6.3.1(@opentelemetry/api@1.9.1)))(@effect/sql-pg@4.1.1(effect@4.1.1))(@effect/vitest@4.1.1(effect@4.1.1)(vitest@5.1.0(@opentelemetry/api@1.9.1)(@types/node@22.20.5)(vite@8.3.5(@types/node@22.20.5)(esbuild@0.28.2)(tsx@4.23.13)(yaml@2.9.0))))(@opentelemetry/api-logs@0.222.0)(@opentelemetry/api@1.9.1)(@opentelemetry/resources@2.11.0(@opentelemetry/api@1.9.1))(@opentelemetry/semantic-conventions@1.45.0)(effect@4.1.1)(rolldown@1.2.19)(vibelang@0.0.15(effect@4.1.1)(typescript@5.9.3))(vite@8.3.5(@types/node@22.20.5)(esbuild@0.28.2)(tsx@4.23.13)(yaml@2.9.0))(vitest@5.1.0(@opentelemetry/api@1.9.1)(@types/node@22.20.5)(vite@8.3.5(@types/node@22.20.5)(esbuild@0.28.2)(tsx@4.23.13)(yaml@2.9.0)))
       '@smthrs/registry': 1.0.0-rc.18(@effect/platform-node@4.1.1(effect@4.1.1)(redis@6.3.1(@opentelemetry/api@1.9.1)))(effect@4.1.1)
       '@smthrs/sandbox': 1.0.0-rc.18(@effect/sql-pg@4.1.1(effect@4.1.1))(@effect/sql-sqlite-node@4.1.1(effect@4.1.1))(@effect/vitest@4.1.1(effect@4.1.1)(vitest@5.1.0(@opentelemetry/api@1.9.1)(@types/node@22.20.5)(vite@8.3.5(@types/node@22.20.5)(esbuild@0.28.2)(tsx@4.23.13)(yaml@2.9.0))))(effect@4.1.1)(vitest@5.1.0(@opentelemetry/api@1.9.1)(@types/node@22.20.5)(vite@8.3.5(@types/node@22.20.5)(esbuild@0.28.2)(tsx@4.23.13)(yaml@2.9.0)))
-      '@smthrs/targets': 1.0.0-rc.18(@effect/platform-node@4.1.1(effect@4.1.1)(redis@6.3.1(@opentelemetry/api@1.9.1)))(@effect/sql-pg@4.1.1(effect@4.1.1))(@effect/sql-sqlite-node@4.1.1(effect@4.1.1))(@effect/vitest@4.1.1(effect@4.1.1)(vitest@5.1.0(@opentelemetry/api@1.9.1)(@types/node@22.20.5)(vite@8.3.5(@types/node@22.20.5)(esbuild@0.28.2)(tsx@4.23.13)(yaml@2.9.0))))(@opentelemetry/api-logs@0.222.0)(@opentelemetry/api@1.9.1)(@opentelemetry/resources@2.11.0(@opentelemetry/api@1.9.1))(@opentelemetry/semantic-conventions@1.45.0)(effect@4.1.1)(rolldown@1.2.19)(vibelang@0.0.13(effect@4.1.1)(typescript@5.9.3))(vite@8.3.5(@types/node@22.20.5)(esbuild@0.28.2)(tsx@4.23.13)(yaml@2.9.0))(vitest@5.1.0(@opentelemetry/api@1.9.1)(@types/node@22.20.5)(vite@8.3.5(@types/node@22.20.5)(esbuild@0.28.2)(tsx@4.23.13)(yaml@2.9.0)))
+      '@smthrs/targets': 1.0.0-rc.18(@effect/platform-node@4.1.1(effect@4.1.1)(redis@6.3.1(@opentelemetry/api@1.9.1)))(@effect/sql-pg@4.1.1(effect@4.1.1))(@effect/sql-sqlite-node@4.1.1(effect@4.1.1))(@effect/vitest@4.1.1(effect@4.1.1)(vitest@5.1.0(@opentelemetry/api@1.9.1)(@types/node@22.20.5)(vite@8.3.5(@types/node@22.20.5)(esbuild@0.28.2)(tsx@4.23.13)(yaml@2.9.0))))(@opentelemetry/api-logs@0.222.0)(@opentelemetry/api@1.9.1)(@opentelemetry/resources@2.11.0(@opentelemetry/api@1.9.1))(@opentelemetry/semantic-conventions@1.45.0)(effect@4.1.1)(rolldown@1.2.19)(vibelang@0.0.15(effect@4.1.1)(typescript@5.9.3))(vite@8.3.5(@types/node@22.20.5)(esbuild@0.28.2)(tsx@4.23.13)(yaml@2.9.0))(vitest@5.1.0(@opentelemetry/api@1.9.1)(@types/node@22.20.5)(vite@8.3.5(@types/node@22.20.5)(esbuild@0.28.2)(tsx@4.23.13)(yaml@2.9.0)))
       '@types/ws': 8.18.2
       effect: 4.1.1
       ignore: 7.0.8
@@ -3915,7 +3958,7 @@ snapshots:
       undici: 8.12.4
       ws: 8.22.0
     optionalDependencies:
-      vibelang: 0.0.13(effect@4.1.1)(typescript@5.9.3)
+      vibelang: 0.0.15(effect@4.1.1)(typescript@5.9.3)
     transitivePeerDependencies:
       - '@effect/platform-browser'
       - '@effect/platform-bun'
@@ -3967,13 +4010,13 @@ snapshots:
       '@smthrs/canonical': 1.0.0-rc.18(effect@4.1.1)
       effect: 4.1.1
 
-  '@smthrs/cli-win32-arm64@0.0.13':
+  '@smthrs/cli-win32-arm64@0.0.15':
     optional: true
 
-  '@smthrs/cli-win32-x64@0.0.13':
+  '@smthrs/cli-win32-x64@0.0.15':
     optional: true
 
-  '@smthrs/cli@1.0.0-rc.18(@anthropic-ai/sdk@1.12.0(zod@4.6.7))(@effect/platform-node@4.1.1(effect@4.1.1)(redis@6.3.1(@opentelemetry/api@1.9.1)))(@effect/sql-pg@4.1.1(effect@4.1.1))(@effect/sql-sqlite-node@4.1.1(effect@4.1.1))(@effect/vitest@4.1.1(effect@4.1.1)(vitest@5.1.0(@opentelemetry/api@1.9.1)(@types/node@22.20.5)(vite@8.3.5(@types/node@22.20.5)(esbuild@0.28.2)(tsx@4.23.13)(yaml@2.9.0))))(@modelcontextprotocol/sdk@1.32.2(@cfworker/json-schema@4.1.6)(zod@4.6.7))(@opentelemetry/api-logs@0.222.0)(@opentelemetry/api@1.9.1)(@opentelemetry/resources@2.11.0(@opentelemetry/api@1.9.1))(@opentelemetry/semantic-conventions@1.45.0)(effect@4.1.1)(react-devtools-core@7.0.1)(rolldown@1.2.19)(vibelang@0.0.13(effect@4.1.1)(typescript@5.9.3))(vite@8.3.5(@types/node@22.20.5)(esbuild@0.28.2)(tsx@4.23.13)(yaml@2.9.0))(vitest@5.1.0(@opentelemetry/api@1.9.1)(@types/node@22.20.5)(vite@8.3.5(@types/node@22.20.5)(esbuild@0.28.2)(tsx@4.23.13)(yaml@2.9.0)))(web-tree-sitter@0.25.10)(zod@4.6.7)':
+  '@smthrs/cli@1.0.0-rc.18(@anthropic-ai/sdk@1.12.0(zod@4.6.7))(@effect/platform-node@4.1.1(effect@4.1.1)(redis@6.3.1(@opentelemetry/api@1.9.1)))(@effect/sql-pg@4.1.1(effect@4.1.1))(@effect/sql-sqlite-node@4.1.1(effect@4.1.1))(@effect/vitest@4.1.1(effect@4.1.1)(vitest@5.1.0(@opentelemetry/api@1.9.1)(@types/node@22.20.5)(vite@8.3.5(@types/node@22.20.5)(esbuild@0.28.2)(tsx@4.23.13)(yaml@2.9.0))))(@modelcontextprotocol/sdk@1.32.2(@cfworker/json-schema@4.1.6)(zod@4.6.7))(@opentelemetry/api-logs@0.222.0)(@opentelemetry/api@1.9.1)(@opentelemetry/resources@2.11.0(@opentelemetry/api@1.9.1))(@opentelemetry/semantic-conventions@1.45.0)(effect@4.1.1)(react-devtools-core@7.0.1)(rolldown@1.2.19)(vibelang@0.0.15(effect@4.1.1)(typescript@5.9.3))(vite@8.3.5(@types/node@22.20.5)(esbuild@0.28.2)(tsx@4.23.13)(yaml@2.9.0))(vitest@5.1.0(@opentelemetry/api@1.9.1)(@types/node@22.20.5)(vite@8.3.5(@types/node@22.20.5)(esbuild@0.28.2)(tsx@4.23.13)(yaml@2.9.0)))(web-tree-sitter@0.25.10)(zod@4.6.7)':
     dependencies:
       '@anthropic-ai/claude-agent-sdk': 0.3.283(@anthropic-ai/sdk@1.12.0(zod@4.6.7))(@modelcontextprotocol/sdk@1.32.2(@cfworker/json-schema@4.1.6)(zod@4.6.7))(zod@4.6.7)
       '@clack/prompts': 1.7.0
@@ -3982,7 +4025,7 @@ snapshots:
       '@opentui/core': 0.5.11(typescript@5.9.3)(web-tree-sitter@0.25.10)
       '@opentui/react': 0.5.11(react-devtools-core@7.0.1)(react@19.2.8)(typescript@5.9.3)(web-tree-sitter@0.25.10)(ws@8.22.0)
       '@smthrs/agent': 1.0.0-rc.18(@effect/platform-node@4.1.1(effect@4.1.1)(redis@6.3.1(@opentelemetry/api@1.9.1)))(@effect/sql-pg@4.1.1(effect@4.1.1))(@effect/sql-sqlite-node@4.1.1(effect@4.1.1))(@effect/vitest@4.1.1(effect@4.1.1)(vitest@5.1.0(@opentelemetry/api@1.9.1)(@types/node@22.20.5)(vite@8.3.5(@types/node@22.20.5)(esbuild@0.28.2)(tsx@4.23.13)(yaml@2.9.0))))(@opentelemetry/api-logs@0.222.0)(@opentelemetry/api@1.9.1)(@opentelemetry/resources@2.11.0(@opentelemetry/api@1.9.1))(@opentelemetry/semantic-conventions@1.45.0)(effect@4.1.1)(vitest@5.1.0(@opentelemetry/api@1.9.1)(@types/node@22.20.5)(vite@8.3.5(@types/node@22.20.5)(esbuild@0.28.2)(tsx@4.23.13)(yaml@2.9.0)))
-      '@smthrs/build-cli': 1.0.0-rc.18(@effect/platform-node@4.1.1(effect@4.1.1)(redis@6.3.1(@opentelemetry/api@1.9.1)))(@effect/sql-pg@4.1.1(effect@4.1.1))(@effect/sql-sqlite-node@4.1.1(effect@4.1.1))(@effect/vitest@4.1.1(effect@4.1.1)(vitest@5.1.0(@opentelemetry/api@1.9.1)(@types/node@22.20.5)(vite@8.3.5(@types/node@22.20.5)(esbuild@0.28.2)(tsx@4.23.13)(yaml@2.9.0))))(@opentelemetry/api-logs@0.222.0)(@opentelemetry/api@1.9.1)(@opentelemetry/resources@2.11.0(@opentelemetry/api@1.9.1))(@opentelemetry/semantic-conventions@1.45.0)(effect@4.1.1)(rolldown@1.2.19)(vibelang@0.0.13(effect@4.1.1)(typescript@5.9.3))(vite@8.3.5(@types/node@22.20.5)(esbuild@0.28.2)(tsx@4.23.13)(yaml@2.9.0))(vitest@5.1.0(@opentelemetry/api@1.9.1)(@types/node@22.20.5)(vite@8.3.5(@types/node@22.20.5)(esbuild@0.28.2)(tsx@4.23.13)(yaml@2.9.0)))
+      '@smthrs/build-cli': 1.0.0-rc.18(@effect/platform-node@4.1.1(effect@4.1.1)(redis@6.3.1(@opentelemetry/api@1.9.1)))(@effect/sql-pg@4.1.1(effect@4.1.1))(@effect/sql-sqlite-node@4.1.1(effect@4.1.1))(@effect/vitest@4.1.1(effect@4.1.1)(vitest@5.1.0(@opentelemetry/api@1.9.1)(@types/node@22.20.5)(vite@8.3.5(@types/node@22.20.5)(esbuild@0.28.2)(tsx@4.23.13)(yaml@2.9.0))))(@opentelemetry/api-logs@0.222.0)(@opentelemetry/api@1.9.1)(@opentelemetry/resources@2.11.0(@opentelemetry/api@1.9.1))(@opentelemetry/semantic-conventions@1.45.0)(effect@4.1.1)(rolldown@1.2.19)(vibelang@0.0.15(effect@4.1.1)(typescript@5.9.3))(vite@8.3.5(@types/node@22.20.5)(esbuild@0.28.2)(tsx@4.23.13)(yaml@2.9.0))(vitest@5.1.0(@opentelemetry/api@1.9.1)(@types/node@22.20.5)(vite@8.3.5(@types/node@22.20.5)(esbuild@0.28.2)(tsx@4.23.13)(yaml@2.9.0)))
       '@smthrs/canonical': 1.0.0-rc.18(effect@4.1.1)
       '@smthrs/capability': 1.0.0-rc.18(effect@4.1.1)
       '@smthrs/control': 1.0.0-rc.18(@effect/platform-node@4.1.1(effect@4.1.1)(redis@6.3.1(@opentelemetry/api@1.9.1)))(@effect/sql-pg@4.1.1(effect@4.1.1))(@effect/sql-sqlite-node@4.1.1(effect@4.1.1))(@effect/vitest@4.1.1(effect@4.1.1)(vitest@5.1.0(@opentelemetry/api@1.9.1)(@types/node@22.20.5)(vite@8.3.5(@types/node@22.20.5)(esbuild@0.28.2)(tsx@4.23.13)(yaml@2.9.0))))(@opentelemetry/api-logs@0.222.0)(@opentelemetry/api@1.9.1)(@opentelemetry/resources@2.11.0(@opentelemetry/api@1.9.1))(@opentelemetry/semantic-conventions@1.45.0)(effect@4.1.1)(vitest@5.1.0(@opentelemetry/api@1.9.1)(@types/node@22.20.5)(vite@8.3.5(@types/node@22.20.5)(esbuild@0.28.2)(tsx@4.23.13)(yaml@2.9.0)))
@@ -4001,13 +4044,13 @@ snapshots:
       '@smthrs/kernel': 1.0.0-rc.18(@effect/sql-pg@4.1.1(effect@4.1.1))(@effect/sql-sqlite-node@4.1.1(effect@4.1.1))(@effect/vitest@4.1.1(effect@4.1.1)(vitest@5.1.0(@opentelemetry/api@1.9.1)(@types/node@22.20.5)(vite@8.3.5(@types/node@22.20.5)(esbuild@0.28.2)(tsx@4.23.13)(yaml@2.9.0))))(effect@4.1.1)(vitest@5.1.0(@opentelemetry/api@1.9.1)(@types/node@22.20.5)(vite@8.3.5(@types/node@22.20.5)(esbuild@0.28.2)(tsx@4.23.13)(yaml@2.9.0)))
       '@smthrs/mcp': 1.0.0-rc.18(@effect/platform-node@4.1.1(effect@4.1.1)(redis@6.3.1(@opentelemetry/api@1.9.1)))(@effect/sql-pg@4.1.1(effect@4.1.1))(@effect/sql-sqlite-node@4.1.1(effect@4.1.1))(@effect/vitest@4.1.1(effect@4.1.1)(vitest@5.1.0(@opentelemetry/api@1.9.1)(@types/node@22.20.5)(vite@8.3.5(@types/node@22.20.5)(esbuild@0.28.2)(tsx@4.23.13)(yaml@2.9.0))))(effect@4.1.1)(vitest@5.1.0(@opentelemetry/api@1.9.1)(@types/node@22.20.5)(vite@8.3.5(@types/node@22.20.5)(esbuild@0.28.2)(tsx@4.23.13)(yaml@2.9.0)))
       '@smthrs/memory': 1.0.0-rc.18(@effect/sql-pg@4.1.1(effect@4.1.1))(@effect/sql-sqlite-node@4.1.1(effect@4.1.1))(effect@4.1.1)
-      '@smthrs/migrate': 1.0.0-rc.18(@effect/platform-node@4.1.1(effect@4.1.1)(redis@6.3.1(@opentelemetry/api@1.9.1)))(@effect/sql-pg@4.1.1(effect@4.1.1))(@effect/sql-sqlite-node@4.1.1(effect@4.1.1))(@effect/vitest@4.1.1(effect@4.1.1)(vitest@5.1.0(@opentelemetry/api@1.9.1)(@types/node@22.20.5)(vite@8.3.5(@types/node@22.20.5)(esbuild@0.28.2)(tsx@4.23.13)(yaml@2.9.0))))(@opentelemetry/api-logs@0.222.0)(@opentelemetry/api@1.9.1)(@opentelemetry/resources@2.11.0(@opentelemetry/api@1.9.1))(@opentelemetry/semantic-conventions@1.45.0)(effect@4.1.1)(rolldown@1.2.19)(vibelang@0.0.13(effect@4.1.1)(typescript@5.9.3))(vite@8.3.5(@types/node@22.20.5)(esbuild@0.28.2)(tsx@4.23.13)(yaml@2.9.0))(vitest@5.1.0(@opentelemetry/api@1.9.1)(@types/node@22.20.5)(vite@8.3.5(@types/node@22.20.5)(esbuild@0.28.2)(tsx@4.23.13)(yaml@2.9.0)))
+      '@smthrs/migrate': 1.0.0-rc.18(@effect/platform-node@4.1.1(effect@4.1.1)(redis@6.3.1(@opentelemetry/api@1.9.1)))(@effect/sql-pg@4.1.1(effect@4.1.1))(@effect/sql-sqlite-node@4.1.1(effect@4.1.1))(@effect/vitest@4.1.1(effect@4.1.1)(vitest@5.1.0(@opentelemetry/api@1.9.1)(@types/node@22.20.5)(vite@8.3.5(@types/node@22.20.5)(esbuild@0.28.2)(tsx@4.23.13)(yaml@2.9.0))))(@opentelemetry/api-logs@0.222.0)(@opentelemetry/api@1.9.1)(@opentelemetry/resources@2.11.0(@opentelemetry/api@1.9.1))(@opentelemetry/semantic-conventions@1.45.0)(effect@4.1.1)(rolldown@1.2.19)(vibelang@0.0.15(effect@4.1.1)(typescript@5.9.3))(vite@8.3.5(@types/node@22.20.5)(esbuild@0.28.2)(tsx@4.23.13)(yaml@2.9.0))(vitest@5.1.0(@opentelemetry/api@1.9.1)(@types/node@22.20.5)(vite@8.3.5(@types/node@22.20.5)(esbuild@0.28.2)(tsx@4.23.13)(yaml@2.9.0)))
       '@smthrs/model': 1.0.0-rc.18(@effect/sql-pg@4.1.1(effect@4.1.1))(@effect/sql-sqlite-node@4.1.1(effect@4.1.1))(@effect/vitest@4.1.1(effect@4.1.1)(vitest@5.1.0(@opentelemetry/api@1.9.1)(@types/node@22.20.5)(vite@8.3.5(@types/node@22.20.5)(esbuild@0.28.2)(tsx@4.23.13)(yaml@2.9.0))))(effect@4.1.1)(vitest@5.1.0(@opentelemetry/api@1.9.1)(@types/node@22.20.5)(vite@8.3.5(@types/node@22.20.5)(esbuild@0.28.2)(tsx@4.23.13)(yaml@2.9.0)))
       '@smthrs/notifications': 1.0.0-rc.18(@effect/sql-pg@4.1.1(effect@4.1.1))(@effect/sql-sqlite-node@4.1.1(effect@4.1.1))(effect@4.1.1)
       '@smthrs/observability': 1.0.0-rc.18(@effect/sql-pg@4.1.1(effect@4.1.1))(@effect/sql-sqlite-node@4.1.1(effect@4.1.1))(@opentelemetry/api-logs@0.222.0)(@opentelemetry/api@1.9.1)(@opentelemetry/resources@2.11.0(@opentelemetry/api@1.9.1))(@opentelemetry/semantic-conventions@1.45.0)(effect@4.1.1)
       '@smthrs/patterns': 1.0.0-rc.18(effect@4.1.1)
       '@smthrs/plan': 1.0.0-rc.18(effect@4.1.1)
-      '@smthrs/platform-node': 1.0.0-rc.18(@effect/platform-node@4.1.1(effect@4.1.1)(redis@6.3.1(@opentelemetry/api@1.9.1)))(@effect/sql-pg@4.1.1(effect@4.1.1))(@effect/vitest@4.1.1(effect@4.1.1)(vitest@5.1.0(@opentelemetry/api@1.9.1)(@types/node@22.20.5)(vite@8.3.5(@types/node@22.20.5)(esbuild@0.28.2)(tsx@4.23.13)(yaml@2.9.0))))(@opentelemetry/api-logs@0.222.0)(@opentelemetry/api@1.9.1)(@opentelemetry/resources@2.11.0(@opentelemetry/api@1.9.1))(@opentelemetry/semantic-conventions@1.45.0)(effect@4.1.1)(rolldown@1.2.19)(vibelang@0.0.13(effect@4.1.1)(typescript@5.9.3))(vite@8.3.5(@types/node@22.20.5)(esbuild@0.28.2)(tsx@4.23.13)(yaml@2.9.0))(vitest@5.1.0(@opentelemetry/api@1.9.1)(@types/node@22.20.5)(vite@8.3.5(@types/node@22.20.5)(esbuild@0.28.2)(tsx@4.23.13)(yaml@2.9.0)))
+      '@smthrs/platform-node': 1.0.0-rc.18(@effect/platform-node@4.1.1(effect@4.1.1)(redis@6.3.1(@opentelemetry/api@1.9.1)))(@effect/sql-pg@4.1.1(effect@4.1.1))(@effect/vitest@4.1.1(effect@4.1.1)(vitest@5.1.0(@opentelemetry/api@1.9.1)(@types/node@22.20.5)(vite@8.3.5(@types/node@22.20.5)(esbuild@0.28.2)(tsx@4.23.13)(yaml@2.9.0))))(@opentelemetry/api-logs@0.222.0)(@opentelemetry/api@1.9.1)(@opentelemetry/resources@2.11.0(@opentelemetry/api@1.9.1))(@opentelemetry/semantic-conventions@1.45.0)(effect@4.1.1)(rolldown@1.2.19)(vibelang@0.0.15(effect@4.1.1)(typescript@5.9.3))(vite@8.3.5(@types/node@22.20.5)(esbuild@0.28.2)(tsx@4.23.13)(yaml@2.9.0))(vitest@5.1.0(@opentelemetry/api@1.9.1)(@types/node@22.20.5)(vite@8.3.5(@types/node@22.20.5)(esbuild@0.28.2)(tsx@4.23.13)(yaml@2.9.0)))
       '@smthrs/registry': 1.0.0-rc.18(@effect/platform-node@4.1.1(effect@4.1.1)(redis@6.3.1(@opentelemetry/api@1.9.1)))(effect@4.1.1)
       '@smthrs/run-store': 1.0.0-rc.18(@effect/sql-pg@4.1.1(effect@4.1.1))(@effect/sql-sqlite-node@4.1.1(effect@4.1.1))(@opentelemetry/api-logs@0.222.0)(@opentelemetry/api@1.9.1)(@opentelemetry/resources@2.11.0(@opentelemetry/api@1.9.1))(@opentelemetry/semantic-conventions@1.45.0)(effect@4.1.1)
       '@smthrs/sandbox': 1.0.0-rc.18(@effect/sql-pg@4.1.1(effect@4.1.1))(@effect/sql-sqlite-node@4.1.1(effect@4.1.1))(@effect/vitest@4.1.1(effect@4.1.1)(vitest@5.1.0(@opentelemetry/api@1.9.1)(@types/node@22.20.5)(vite@8.3.5(@types/node@22.20.5)(esbuild@0.28.2)(tsx@4.23.13)(yaml@2.9.0))))(effect@4.1.1)(vitest@5.1.0(@opentelemetry/api@1.9.1)(@types/node@22.20.5)(vite@8.3.5(@types/node@22.20.5)(esbuild@0.28.2)(tsx@4.23.13)(yaml@2.9.0)))
@@ -4015,7 +4058,7 @@ snapshots:
       '@smthrs/std': 1.0.0-rc.18(@effect/platform-node@4.1.1(effect@4.1.1)(redis@6.3.1(@opentelemetry/api@1.9.1)))(@effect/sql-pg@4.1.1(effect@4.1.1))(@effect/sql-sqlite-node@4.1.1(effect@4.1.1))(@effect/vitest@4.1.1(effect@4.1.1)(vitest@5.1.0(@opentelemetry/api@1.9.1)(@types/node@22.20.5)(vite@8.3.5(@types/node@22.20.5)(esbuild@0.28.2)(tsx@4.23.13)(yaml@2.9.0))))(@opentelemetry/api-logs@0.222.0)(@opentelemetry/api@1.9.1)(@opentelemetry/resources@2.11.0(@opentelemetry/api@1.9.1))(@opentelemetry/semantic-conventions@1.45.0)(effect@4.1.1)(vitest@5.1.0(@opentelemetry/api@1.9.1)(@types/node@22.20.5)(vite@8.3.5(@types/node@22.20.5)(esbuild@0.28.2)(tsx@4.23.13)(yaml@2.9.0)))
       '@smthrs/step-cache': 1.0.0-rc.18(@effect/sql-pg@4.1.1(effect@4.1.1))(@effect/sql-sqlite-node@4.1.1(effect@4.1.1))(effect@4.1.1)
       '@smthrs/sync': 1.0.0-rc.18(@effect/sql-pg@4.1.1(effect@4.1.1))(@effect/sql-sqlite-node@4.1.1(effect@4.1.1))(effect@4.1.1)
-      '@smthrs/targets': 1.0.0-rc.18(@effect/platform-node@4.1.1(effect@4.1.1)(redis@6.3.1(@opentelemetry/api@1.9.1)))(@effect/sql-pg@4.1.1(effect@4.1.1))(@effect/sql-sqlite-node@4.1.1(effect@4.1.1))(@effect/vitest@4.1.1(effect@4.1.1)(vitest@5.1.0(@opentelemetry/api@1.9.1)(@types/node@22.20.5)(vite@8.3.5(@types/node@22.20.5)(esbuild@0.28.2)(tsx@4.23.13)(yaml@2.9.0))))(@opentelemetry/api-logs@0.222.0)(@opentelemetry/api@1.9.1)(@opentelemetry/resources@2.11.0(@opentelemetry/api@1.9.1))(@opentelemetry/semantic-conventions@1.45.0)(effect@4.1.1)(rolldown@1.2.19)(vibelang@0.0.13(effect@4.1.1)(typescript@5.9.3))(vite@8.3.5(@types/node@22.20.5)(esbuild@0.28.2)(tsx@4.23.13)(yaml@2.9.0))(vitest@5.1.0(@opentelemetry/api@1.9.1)(@types/node@22.20.5)(vite@8.3.5(@types/node@22.20.5)(esbuild@0.28.2)(tsx@4.23.13)(yaml@2.9.0)))
+      '@smthrs/targets': 1.0.0-rc.18(@effect/platform-node@4.1.1(effect@4.1.1)(redis@6.3.1(@opentelemetry/api@1.9.1)))(@effect/sql-pg@4.1.1(effect@4.1.1))(@effect/sql-sqlite-node@4.1.1(effect@4.1.1))(@effect/vitest@4.1.1(effect@4.1.1)(vitest@5.1.0(@opentelemetry/api@1.9.1)(@types/node@22.20.5)(vite@8.3.5(@types/node@22.20.5)(esbuild@0.28.2)(tsx@4.23.13)(yaml@2.9.0))))(@opentelemetry/api-logs@0.222.0)(@opentelemetry/api@1.9.1)(@opentelemetry/resources@2.11.0(@opentelemetry/api@1.9.1))(@opentelemetry/semantic-conventions@1.45.0)(effect@4.1.1)(rolldown@1.2.19)(vibelang@0.0.15(effect@4.1.1)(typescript@5.9.3))(vite@8.3.5(@types/node@22.20.5)(esbuild@0.28.2)(tsx@4.23.13)(yaml@2.9.0))(vitest@5.1.0(@opentelemetry/api@1.9.1)(@types/node@22.20.5)(vite@8.3.5(@types/node@22.20.5)(esbuild@0.28.2)(tsx@4.23.13)(yaml@2.9.0)))
       '@smthrs/time-travel': 1.0.0-rc.18(@effect/platform-node@4.1.1(effect@4.1.1)(redis@6.3.1(@opentelemetry/api@1.9.1)))(@effect/sql-pg@4.1.1(effect@4.1.1))(@effect/sql-sqlite-node@4.1.1(effect@4.1.1))(@effect/vitest@4.1.1(effect@4.1.1)(vitest@5.1.0(@opentelemetry/api@1.9.1)(@types/node@22.20.5)(vite@8.3.5(@types/node@22.20.5)(esbuild@0.28.2)(tsx@4.23.13)(yaml@2.9.0))))(@opentelemetry/api-logs@0.222.0)(@opentelemetry/api@1.9.1)(@opentelemetry/resources@2.11.0(@opentelemetry/api@1.9.1))(@opentelemetry/semantic-conventions@1.45.0)(effect@4.1.1)(vitest@5.1.0(@opentelemetry/api@1.9.1)(@types/node@22.20.5)(vite@8.3.5(@types/node@22.20.5)(esbuild@0.28.2)(tsx@4.23.13)(yaml@2.9.0)))
       '@smthrs/triggers': 1.0.0-rc.18(@effect/platform-node@4.1.1(effect@4.1.1)(redis@6.3.1(@opentelemetry/api@1.9.1)))(@effect/sql-pg@4.1.1(effect@4.1.1))(@effect/sql-sqlite-node@4.1.1(effect@4.1.1))(@effect/vitest@4.1.1(effect@4.1.1)(vitest@5.1.0(@opentelemetry/api@1.9.1)(@types/node@22.20.5)(vite@8.3.5(@types/node@22.20.5)(esbuild@0.28.2)(tsx@4.23.13)(yaml@2.9.0))))(@opentelemetry/api-logs@0.222.0)(@opentelemetry/api@1.9.1)(@opentelemetry/resources@2.11.0(@opentelemetry/api@1.9.1))(@opentelemetry/semantic-conventions@1.45.0)(effect@4.1.1)(vitest@5.1.0(@opentelemetry/api@1.9.1)(@types/node@22.20.5)(vite@8.3.5(@types/node@22.20.5)(esbuild@0.28.2)(tsx@4.23.13)(yaml@2.9.0)))
       '@types/ws': 8.18.2
@@ -4407,7 +4450,7 @@ snapshots:
       - '@effect/sql-pg'
       - '@effect/sql-sqlite-node'
 
-  '@smthrs/migrate@1.0.0-rc.18(@effect/platform-node@4.1.1(effect@4.1.1)(redis@6.3.1(@opentelemetry/api@1.9.1)))(@effect/sql-pg@4.1.1(effect@4.1.1))(@effect/sql-sqlite-node@4.1.1(effect@4.1.1))(@effect/vitest@4.1.1(effect@4.1.1)(vitest@5.1.0(@opentelemetry/api@1.9.1)(@types/node@22.20.5)(vite@8.3.5(@types/node@22.20.5)(esbuild@0.28.2)(tsx@4.23.13)(yaml@2.9.0))))(@opentelemetry/api-logs@0.222.0)(@opentelemetry/api@1.9.1)(@opentelemetry/resources@2.11.0(@opentelemetry/api@1.9.1))(@opentelemetry/semantic-conventions@1.45.0)(effect@4.1.1)(rolldown@1.2.19)(vibelang@0.0.13(effect@4.1.1)(typescript@5.9.3))(vite@8.3.5(@types/node@22.20.5)(esbuild@0.28.2)(tsx@4.23.13)(yaml@2.9.0))(vitest@5.1.0(@opentelemetry/api@1.9.1)(@types/node@22.20.5)(vite@8.3.5(@types/node@22.20.5)(esbuild@0.28.2)(tsx@4.23.13)(yaml@2.9.0)))':
+  '@smthrs/migrate@1.0.0-rc.18(@effect/platform-node@4.1.1(effect@4.1.1)(redis@6.3.1(@opentelemetry/api@1.9.1)))(@effect/sql-pg@4.1.1(effect@4.1.1))(@effect/sql-sqlite-node@4.1.1(effect@4.1.1))(@effect/vitest@4.1.1(effect@4.1.1)(vitest@5.1.0(@opentelemetry/api@1.9.1)(@types/node@22.20.5)(vite@8.3.5(@types/node@22.20.5)(esbuild@0.28.2)(tsx@4.23.13)(yaml@2.9.0))))(@opentelemetry/api-logs@0.222.0)(@opentelemetry/api@1.9.1)(@opentelemetry/resources@2.11.0(@opentelemetry/api@1.9.1))(@opentelemetry/semantic-conventions@1.45.0)(effect@4.1.1)(rolldown@1.2.19)(vibelang@0.0.15(effect@4.1.1)(typescript@5.9.3))(vite@8.3.5(@types/node@22.20.5)(esbuild@0.28.2)(tsx@4.23.13)(yaml@2.9.0))(vitest@5.1.0(@opentelemetry/api@1.9.1)(@types/node@22.20.5)(vite@8.3.5(@types/node@22.20.5)(esbuild@0.28.2)(tsx@4.23.13)(yaml@2.9.0)))':
     dependencies:
       '@types/ws': 8.18.2
       effect: 4.1.1
@@ -4426,7 +4469,7 @@ snapshots:
       '@smthrs/kernel': 1.0.0-rc.18(@effect/sql-pg@4.1.1(effect@4.1.1))(@effect/sql-sqlite-node@4.1.1(effect@4.1.1))(@effect/vitest@4.1.1(effect@4.1.1)(vitest@5.1.0(@opentelemetry/api@1.9.1)(@types/node@22.20.5)(vite@8.3.5(@types/node@22.20.5)(esbuild@0.28.2)(tsx@4.23.13)(yaml@2.9.0))))(effect@4.1.1)(vitest@5.1.0(@opentelemetry/api@1.9.1)(@types/node@22.20.5)(vite@8.3.5(@types/node@22.20.5)(esbuild@0.28.2)(tsx@4.23.13)(yaml@2.9.0)))
       '@smthrs/model': 1.0.0-rc.18(@effect/sql-pg@4.1.1(effect@4.1.1))(@effect/sql-sqlite-node@4.1.1(effect@4.1.1))(@effect/vitest@4.1.1(effect@4.1.1)(vitest@5.1.0(@opentelemetry/api@1.9.1)(@types/node@22.20.5)(vite@8.3.5(@types/node@22.20.5)(esbuild@0.28.2)(tsx@4.23.13)(yaml@2.9.0))))(effect@4.1.1)(vitest@5.1.0(@opentelemetry/api@1.9.1)(@types/node@22.20.5)(vite@8.3.5(@types/node@22.20.5)(esbuild@0.28.2)(tsx@4.23.13)(yaml@2.9.0)))
       '@smthrs/plan': 1.0.0-rc.18(effect@4.1.1)
-      '@smthrs/platform-node': 1.0.0-rc.18(@effect/platform-node@4.1.1(effect@4.1.1)(redis@6.3.1(@opentelemetry/api@1.9.1)))(@effect/sql-pg@4.1.1(effect@4.1.1))(@effect/vitest@4.1.1(effect@4.1.1)(vitest@5.1.0(@opentelemetry/api@1.9.1)(@types/node@22.20.5)(vite@8.3.5(@types/node@22.20.5)(esbuild@0.28.2)(tsx@4.23.13)(yaml@2.9.0))))(@opentelemetry/api-logs@0.222.0)(@opentelemetry/api@1.9.1)(@opentelemetry/resources@2.11.0(@opentelemetry/api@1.9.1))(@opentelemetry/semantic-conventions@1.45.0)(effect@4.1.1)(rolldown@1.2.19)(vibelang@0.0.13(effect@4.1.1)(typescript@5.9.3))(vite@8.3.5(@types/node@22.20.5)(esbuild@0.28.2)(tsx@4.23.13)(yaml@2.9.0))(vitest@5.1.0(@opentelemetry/api@1.9.1)(@types/node@22.20.5)(vite@8.3.5(@types/node@22.20.5)(esbuild@0.28.2)(tsx@4.23.13)(yaml@2.9.0)))
+      '@smthrs/platform-node': 1.0.0-rc.18(@effect/platform-node@4.1.1(effect@4.1.1)(redis@6.3.1(@opentelemetry/api@1.9.1)))(@effect/sql-pg@4.1.1(effect@4.1.1))(@effect/vitest@4.1.1(effect@4.1.1)(vitest@5.1.0(@opentelemetry/api@1.9.1)(@types/node@22.20.5)(vite@8.3.5(@types/node@22.20.5)(esbuild@0.28.2)(tsx@4.23.13)(yaml@2.9.0))))(@opentelemetry/api-logs@0.222.0)(@opentelemetry/api@1.9.1)(@opentelemetry/resources@2.11.0(@opentelemetry/api@1.9.1))(@opentelemetry/semantic-conventions@1.45.0)(effect@4.1.1)(rolldown@1.2.19)(vibelang@0.0.15(effect@4.1.1)(typescript@5.9.3))(vite@8.3.5(@types/node@22.20.5)(esbuild@0.28.2)(tsx@4.23.13)(yaml@2.9.0))(vitest@5.1.0(@opentelemetry/api@1.9.1)(@types/node@22.20.5)(vite@8.3.5(@types/node@22.20.5)(esbuild@0.28.2)(tsx@4.23.13)(yaml@2.9.0)))
       '@smthrs/registry': 1.0.0-rc.18(@effect/platform-node@4.1.1(effect@4.1.1)(redis@6.3.1(@opentelemetry/api@1.9.1)))(effect@4.1.1)
     transitivePeerDependencies:
       - '@effect/platform-browser'
@@ -4524,7 +4567,7 @@ snapshots:
       '@smthrs/keys': 1.0.0-rc.18(effect@4.1.1)
       effect: 4.1.1
 
-  '@smthrs/platform-node@1.0.0-rc.18(@effect/platform-node@4.1.1(effect@4.1.1)(redis@6.3.1(@opentelemetry/api@1.9.1)))(@effect/sql-pg@4.1.1(effect@4.1.1))(@effect/vitest@4.1.1(effect@4.1.1)(vitest@5.1.0(@opentelemetry/api@1.9.1)(@types/node@22.20.5)(vite@8.3.5(@types/node@22.20.5)(esbuild@0.28.2)(tsx@4.23.13)(yaml@2.9.0))))(@opentelemetry/api-logs@0.222.0)(@opentelemetry/api@1.9.1)(@opentelemetry/resources@2.11.0(@opentelemetry/api@1.9.1))(@opentelemetry/semantic-conventions@1.45.0)(effect@4.1.1)(rolldown@1.2.19)(vibelang@0.0.13(effect@4.1.1)(typescript@5.9.3))(vite@8.3.5(@types/node@22.20.5)(esbuild@0.28.2)(tsx@4.23.13)(yaml@2.9.0))(vitest@5.1.0(@opentelemetry/api@1.9.1)(@types/node@22.20.5)(vite@8.3.5(@types/node@22.20.5)(esbuild@0.28.2)(tsx@4.23.13)(yaml@2.9.0)))':
+  '@smthrs/platform-node@1.0.0-rc.18(@effect/platform-node@4.1.1(effect@4.1.1)(redis@6.3.1(@opentelemetry/api@1.9.1)))(@effect/sql-pg@4.1.1(effect@4.1.1))(@effect/vitest@4.1.1(effect@4.1.1)(vitest@5.1.0(@opentelemetry/api@1.9.1)(@types/node@22.20.5)(vite@8.3.5(@types/node@22.20.5)(esbuild@0.28.2)(tsx@4.23.13)(yaml@2.9.0))))(@opentelemetry/api-logs@0.222.0)(@opentelemetry/api@1.9.1)(@opentelemetry/resources@2.11.0(@opentelemetry/api@1.9.1))(@opentelemetry/semantic-conventions@1.45.0)(effect@4.1.1)(rolldown@1.2.19)(vibelang@0.0.15(effect@4.1.1)(typescript@5.9.3))(vite@8.3.5(@types/node@22.20.5)(esbuild@0.28.2)(tsx@4.23.13)(yaml@2.9.0))(vitest@5.1.0(@opentelemetry/api@1.9.1)(@types/node@22.20.5)(vite@8.3.5(@types/node@22.20.5)(esbuild@0.28.2)(tsx@4.23.13)(yaml@2.9.0)))':
     dependencies:
       '@effect/sql-sqlite-node': 4.1.1(effect@4.1.1)
       '@smthrs/artifacts': 1.0.0-rc.18(effect@4.1.1)
@@ -4546,7 +4589,7 @@ snapshots:
       esbuild: 0.28.2
       redis: 6.2.1(@opentelemetry/api@1.9.1)
       undici: 8.12.4
-      vibelang-unplugin: 0.0.13(esbuild@0.28.2)(rolldown@1.2.19)(vibelang@0.0.13(effect@4.1.1)(typescript@5.9.3))(vite@8.3.5(@types/node@22.20.5)(esbuild@0.28.2)(tsx@4.23.13)(yaml@2.9.0))
+      vibelang-unplugin: 0.0.13(esbuild@0.28.2)(rolldown@1.2.19)(vibelang@0.0.15(effect@4.1.1)(typescript@5.9.3))(vite@8.3.5(@types/node@22.20.5)(esbuild@0.28.2)(tsx@4.23.13)(yaml@2.9.0))
       ws: 8.22.0
     transitivePeerDependencies:
       - '@effect/platform-browser'
@@ -4704,13 +4747,13 @@ snapshots:
       - '@effect/sql-pg'
       - '@effect/sql-sqlite-node'
 
-  '@smthrs/targets@1.0.0-rc.18(@effect/platform-node@4.1.1(effect@4.1.1)(redis@6.3.1(@opentelemetry/api@1.9.1)))(@effect/sql-pg@4.1.1(effect@4.1.1))(@effect/sql-sqlite-node@4.1.1(effect@4.1.1))(@effect/vitest@4.1.1(effect@4.1.1)(vitest@5.1.0(@opentelemetry/api@1.9.1)(@types/node@22.20.5)(vite@8.3.5(@types/node@22.20.5)(esbuild@0.28.2)(tsx@4.23.13)(yaml@2.9.0))))(@opentelemetry/api-logs@0.222.0)(@opentelemetry/api@1.9.1)(@opentelemetry/resources@2.11.0(@opentelemetry/api@1.9.1))(@opentelemetry/semantic-conventions@1.45.0)(effect@4.1.1)(rolldown@1.2.19)(vibelang@0.0.13(effect@4.1.1)(typescript@5.9.3))(vite@8.3.5(@types/node@22.20.5)(esbuild@0.28.2)(tsx@4.23.13)(yaml@2.9.0))(vitest@5.1.0(@opentelemetry/api@1.9.1)(@types/node@22.20.5)(vite@8.3.5(@types/node@22.20.5)(esbuild@0.28.2)(tsx@4.23.13)(yaml@2.9.0)))':
+  '@smthrs/targets@1.0.0-rc.18(@effect/platform-node@4.1.1(effect@4.1.1)(redis@6.3.1(@opentelemetry/api@1.9.1)))(@effect/sql-pg@4.1.1(effect@4.1.1))(@effect/sql-sqlite-node@4.1.1(effect@4.1.1))(@effect/vitest@4.1.1(effect@4.1.1)(vitest@5.1.0(@opentelemetry/api@1.9.1)(@types/node@22.20.5)(vite@8.3.5(@types/node@22.20.5)(esbuild@0.28.2)(tsx@4.23.13)(yaml@2.9.0))))(@opentelemetry/api-logs@0.222.0)(@opentelemetry/api@1.9.1)(@opentelemetry/resources@2.11.0(@opentelemetry/api@1.9.1))(@opentelemetry/semantic-conventions@1.45.0)(effect@4.1.1)(rolldown@1.2.19)(vibelang@0.0.15(effect@4.1.1)(typescript@5.9.3))(vite@8.3.5(@types/node@22.20.5)(esbuild@0.28.2)(tsx@4.23.13)(yaml@2.9.0))(vitest@5.1.0(@opentelemetry/api@1.9.1)(@types/node@22.20.5)(vite@8.3.5(@types/node@22.20.5)(esbuild@0.28.2)(tsx@4.23.13)(yaml@2.9.0)))':
     dependencies:
       '@smthrs/build': 1.0.0-rc.18(effect@4.1.1)
       '@smthrs/flow': 1.0.0-rc.18(effect@4.1.1)
       '@smthrs/model': 1.0.0-rc.18(@effect/sql-pg@4.1.1(effect@4.1.1))(@effect/sql-sqlite-node@4.1.1(effect@4.1.1))(@effect/vitest@4.1.1(effect@4.1.1)(vitest@5.1.0(@opentelemetry/api@1.9.1)(@types/node@22.20.5)(vite@8.3.5(@types/node@22.20.5)(esbuild@0.28.2)(tsx@4.23.13)(yaml@2.9.0))))(effect@4.1.1)(vitest@5.1.0(@opentelemetry/api@1.9.1)(@types/node@22.20.5)(vite@8.3.5(@types/node@22.20.5)(esbuild@0.28.2)(tsx@4.23.13)(yaml@2.9.0)))
       '@smthrs/plan': 1.0.0-rc.18(effect@4.1.1)
-      '@smthrs/platform-node': 1.0.0-rc.18(@effect/platform-node@4.1.1(effect@4.1.1)(redis@6.3.1(@opentelemetry/api@1.9.1)))(@effect/sql-pg@4.1.1(effect@4.1.1))(@effect/vitest@4.1.1(effect@4.1.1)(vitest@5.1.0(@opentelemetry/api@1.9.1)(@types/node@22.20.5)(vite@8.3.5(@types/node@22.20.5)(esbuild@0.28.2)(tsx@4.23.13)(yaml@2.9.0))))(@opentelemetry/api-logs@0.222.0)(@opentelemetry/api@1.9.1)(@opentelemetry/resources@2.11.0(@opentelemetry/api@1.9.1))(@opentelemetry/semantic-conventions@1.45.0)(effect@4.1.1)(rolldown@1.2.19)(vibelang@0.0.13(effect@4.1.1)(typescript@5.9.3))(vite@8.3.5(@types/node@22.20.5)(esbuild@0.28.2)(tsx@4.23.13)(yaml@2.9.0))(vitest@5.1.0(@opentelemetry/api@1.9.1)(@types/node@22.20.5)(vite@8.3.5(@types/node@22.20.5)(esbuild@0.28.2)(tsx@4.23.13)(yaml@2.9.0)))
+      '@smthrs/platform-node': 1.0.0-rc.18(@effect/platform-node@4.1.1(effect@4.1.1)(redis@6.3.1(@opentelemetry/api@1.9.1)))(@effect/sql-pg@4.1.1(effect@4.1.1))(@effect/vitest@4.1.1(effect@4.1.1)(vitest@5.1.0(@opentelemetry/api@1.9.1)(@types/node@22.20.5)(vite@8.3.5(@types/node@22.20.5)(esbuild@0.28.2)(tsx@4.23.13)(yaml@2.9.0))))(@opentelemetry/api-logs@0.222.0)(@opentelemetry/api@1.9.1)(@opentelemetry/resources@2.11.0(@opentelemetry/api@1.9.1))(@opentelemetry/semantic-conventions@1.45.0)(effect@4.1.1)(rolldown@1.2.19)(vibelang@0.0.15(effect@4.1.1)(typescript@5.9.3))(vite@8.3.5(@types/node@22.20.5)(esbuild@0.28.2)(tsx@4.23.13)(yaml@2.9.0))(vitest@5.1.0(@opentelemetry/api@1.9.1)(@types/node@22.20.5)(vite@8.3.5(@types/node@22.20.5)(esbuild@0.28.2)(tsx@4.23.13)(yaml@2.9.0)))
       '@smthrs/triggers': 1.0.0-rc.18(@effect/platform-node@4.1.1(effect@4.1.1)(redis@6.3.1(@opentelemetry/api@1.9.1)))(@effect/sql-pg@4.1.1(effect@4.1.1))(@effect/sql-sqlite-node@4.1.1(effect@4.1.1))(@effect/vitest@4.1.1(effect@4.1.1)(vitest@5.1.0(@opentelemetry/api@1.9.1)(@types/node@22.20.5)(vite@8.3.5(@types/node@22.20.5)(esbuild@0.28.2)(tsx@4.23.13)(yaml@2.9.0))))(@opentelemetry/api-logs@0.222.0)(@opentelemetry/api@1.9.1)(@opentelemetry/resources@2.11.0(@opentelemetry/api@1.9.1))(@opentelemetry/semantic-conventions@1.45.0)(effect@4.1.1)(vitest@5.1.0(@opentelemetry/api@1.9.1)(@types/node@22.20.5)(vite@8.3.5(@types/node@22.20.5)(esbuild@0.28.2)(tsx@4.23.13)(yaml@2.9.0)))
       '@smthrs/views': 1.0.0-rc.18(@effect/platform-node@4.1.1(effect@4.1.1)(redis@6.3.1(@opentelemetry/api@1.9.1)))(@effect/sql-pg@4.1.1(effect@4.1.1))(@effect/sql-sqlite-node@4.1.1(effect@4.1.1))(@effect/vitest@4.1.1(effect@4.1.1)(vitest@5.1.0(@opentelemetry/api@1.9.1)(@types/node@22.20.5)(vite@8.3.5(@types/node@22.20.5)(esbuild@0.28.2)(tsx@4.23.13)(yaml@2.9.0))))(effect@4.1.1)(vitest@5.1.0(@opentelemetry/api@1.9.1)(@types/node@22.20.5)(vite@8.3.5(@types/node@22.20.5)(esbuild@0.28.2)(tsx@4.23.13)(yaml@2.9.0)))
       effect: 4.1.1
@@ -6489,16 +6532,16 @@ snapshots:
       '@types/unist': 3.0.3
       vfile-message: 4.0.4
 
-  vibelang-darwin-arm64@0.0.13:
+  vibelang-darwin-arm64@0.0.15:
     optional: true
 
-  vibelang-darwin-x64@0.0.13:
+  vibelang-darwin-x64@0.0.15:
     optional: true
 
-  vibelang-linux-arm64@0.0.13:
+  vibelang-linux-arm64@0.0.15:
     optional: true
 
-  vibelang-linux-x64@0.0.13:
+  vibelang-linux-x64@0.0.15:
     optional: true
 
   vibelang-runtime@0.0.13(@effect/platform-node@4.1.1(effect@4.1.1)(redis@6.3.1(@opentelemetry/api@1.9.1)))(effect@4.1.1):
@@ -6507,12 +6550,23 @@ snapshots:
     optionalDependencies:
       '@effect/platform-node': 4.1.1(effect@4.1.1)(redis@6.3.1(@opentelemetry/api@1.9.1))
 
-  vibelang-unplugin@0.0.13(esbuild@0.28.2)(rolldown@1.2.19)(vibelang@0.0.13(effect@4.1.1)(typescript@5.9.3))(vite@8.3.5(@types/node@22.20.5)(esbuild@0.28.2)(tsx@4.23.13)(yaml@2.9.0)):
+  vibelang-runtime@0.0.15(@effect/platform-node@4.1.1(effect@4.1.1)(redis@6.3.1(@opentelemetry/api@1.9.1)))(effect@4.1.1):
+    dependencies:
+      '@effect/ai-anthropic': 4.1.6(effect@4.1.1)
+      '@effect/ai-openai': 4.1.6(effect@4.1.1)
+      '@effect/ai-openai-compat': 4.1.6(effect@4.1.1)
+      '@jitl/quickjs-singlefile-browser-release-sync': 0.32.0
+      effect: 4.1.1
+      quickjs-emscripten-core: 0.32.0
+    optionalDependencies:
+      '@effect/platform-node': 4.1.1(effect@4.1.1)(redis@6.3.1(@opentelemetry/api@1.9.1))
+
+  vibelang-unplugin@0.0.13(esbuild@0.28.2)(rolldown@1.2.19)(vibelang@0.0.15(effect@4.1.1)(typescript@5.9.3))(vite@8.3.5(@types/node@22.20.5)(esbuild@0.28.2)(tsx@4.23.13)(yaml@2.9.0)):
     dependencies:
       '@jridgewell/remapping': 2.3.5
       magic-string: 1.4.3
       unplugin: 3.4.0(esbuild@0.28.2)(rolldown@1.2.19)(vite@8.3.5(@types/node@22.20.5)(esbuild@0.28.2)(tsx@4.23.13)(yaml@2.9.0))
-      vibelang: 0.0.13(effect@4.1.1)(typescript@5.9.3)
+      vibelang: 0.0.15(effect@4.1.1)(typescript@5.9.3)
     transitivePeerDependencies:
       - '@farmfe/core'
       - '@rsbuild/core'
@@ -6525,25 +6579,25 @@ snapshots:
       - vite
       - webpack
 
-  vibelang-vite@0.0.13(vibelang@0.0.13(effect@4.1.1)(typescript@5.9.3))(vite@8.3.5(@types/node@22.20.5)(esbuild@0.28.2)(tsx@4.23.13)(yaml@2.9.0)):
+  vibelang-vite@0.0.15(vibelang@0.0.15(effect@4.1.1)(typescript@5.9.3))(vite@8.3.5(@types/node@22.20.5)(esbuild@0.28.2)(tsx@4.23.13)(yaml@2.9.0)):
     dependencies:
       '@jridgewell/remapping': 2.3.5
       magic-string: 1.4.3
-      vibelang: 0.0.13(effect@4.1.1)(typescript@5.9.3)
+      vibelang: 0.0.15(effect@4.1.1)(typescript@5.9.3)
       vite: 8.3.5(@types/node@22.20.5)(esbuild@0.28.2)(tsx@4.23.13)(yaml@2.9.0)
 
-  vibelang@0.0.13(effect@4.1.1)(typescript@5.9.3):
+  vibelang@0.0.15(effect@4.1.1)(typescript@5.9.3):
     dependencies:
       dprint: 0.64.3
       effect: 4.1.1
     optionalDependencies:
-      '@smthrs/cli-win32-arm64': 0.0.13
-      '@smthrs/cli-win32-x64': 0.0.13
+      '@smthrs/cli-win32-arm64': 0.0.15
+      '@smthrs/cli-win32-x64': 0.0.15
       typescript: 5.9.3
-      vibelang-darwin-arm64: 0.0.13
-      vibelang-darwin-x64: 0.0.13
-      vibelang-linux-arm64: 0.0.13
-      vibelang-linux-x64: 0.0.13
+      vibelang-darwin-arm64: 0.0.15
+      vibelang-darwin-x64: 0.0.15
+      vibelang-linux-arm64: 0.0.15
+      vibelang-linux-x64: 0.0.15
 
   vite@8.3.5(@types/node@22.20.5)(esbuild@0.28.2)(tsx@4.23.13)(yaml@2.9.0):
     dependencies:

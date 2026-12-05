@@ -109,7 +109,10 @@ export interface TransportRateLimitOptions {
  * Suspends excess callers with `sleep` until capacity frees up — deterministic under `TestClock`!
  */
 export function withTransportRateLimit(options: TransportRateLimitOptions) {
-  const windowMs = Duration.toMillis(Duration.fromInputUnsafe(options.window))
+  const windowMs = match (Duration.fromInput(options.window)) {
+    when Option.Some(let duration): Duration.toMillis(duration);
+    default: 0;
+  }
   const limit = Math.max(1, Math.trunc(options.maxRequests))
 
   return Layer.effect(

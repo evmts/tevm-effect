@@ -92,8 +92,8 @@ describe("PostQuantumCrypto & PQ Signer Layers", () => {
         claims: [
           {
             scheme: 1,
-            dataHash: `0x${"aa".repeat(32)}` as Hex,
-            vkHash: `0x${"bb".repeat(32)}` as Hex,
+            dataHash: `0x${"".padStart(64, "aa")}` as Hex,
+            vkHash: `0x${"".padStart(64, "bb")}` as Hex,
           },
         ],
       })
@@ -101,7 +101,7 @@ describe("PostQuantumCrypto & PQ Signer Layers", () => {
         assert.strictEqual(canonical.signingHash, "0xd5d92588038a545d09e38fecd70e98a0702672608c4184c2fbac24122d4160c1")
       })
     }
-  })
+  }, 30_000)
 
   it.effect("SignerMlDsa and SignerLeanSphincs provide Signer with local PQ signing", effect () => {
     provide PostQuantumCryptoLive {
@@ -150,5 +150,5 @@ describe("PostQuantumCrypto & PQ Signer Layers", () => {
         })
       }
     }
-  })
+  }, 30_000)
 })

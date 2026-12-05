@@ -61,11 +61,11 @@ describe("@tevm/effect/replay (WASM Async Fork Replay Engine)", () => {
         if (method === "eth_getBlockByNumber") {
           return {
             number: "0x100",
-            hash: "0x" + "11".repeat(32),
+            hash: `0x${"".padStart(64, "11")}`,
             timestamp: "0x6af4955b",
             gasLimit: "0x1c9c380",
             miner: "0x4200000000000000000000000000000000000011",
-            mixHash: "0x" + "22".repeat(32),
+            mixHash: `0x${"".padStart(64, "22")}`,
             baseFeePerGas: "0x100",
             transactions: [],
           } as T
@@ -113,8 +113,8 @@ describe("@tevm/effect/replay (WASM Async Fork Replay Engine)", () => {
   })
 
   it.effect("forkTraceTransaction replays OP Stack 0x7e deposit + target call with callTracer", effect () => {
-    const txHash = "0x" + "aa".repeat(32)
-    const depositHash = "0x" + "dd".repeat(32)
+    const txHash = `0x${"".padStart(64, "aa")}`
+    const depositHash = `0x${"".padStart(64, "dd")}`
     const mockRpc = ReplayRpcLayer({
       effect request<T = unknown>(method: string, params?: ReadonlyArray<unknown>): T!unknown {
         if (method === "eth_chainId") return "0x2105" as T
@@ -123,22 +123,22 @@ describe("@tevm/effect/replay (WASM Async Fork Replay Engine)", () => {
           if (num === "0x9") {
             return {
               number: "0x9",
-              hash: "0x" + "09".repeat(32),
+              hash: `0x${"".padStart(64, "09")}`,
               timestamp: "0x6af4955a",
               gasLimit: "0x1c9c380",
               miner: "0x4200000000000000000000000000000000000011",
-              mixHash: "0x" + "01".repeat(32),
+              mixHash: `0x${"".padStart(64, "01")}`,
               baseFeePerGas: "0x100",
               transactions: [],
             } as T
           }
           return {
             number: "0xa",
-            hash: "0x" + "0a".repeat(32),
+            hash: `0x${"".padStart(64, "0a")}`,
             timestamp: "0x6af4955b",
             gasLimit: "0x1c9c380",
             miner: "0x4200000000000000000000000000000000000011",
-            mixHash: "0x" + "02".repeat(32),
+            mixHash: `0x${"".padStart(64, "02")}`,
             baseFeePerGas: "0x100",
             transactions: [
               {
