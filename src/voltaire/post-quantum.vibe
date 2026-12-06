@@ -81,10 +81,17 @@ export service PostQuantumCrypto {
   readonly buildFrameTransaction: (input: FrameTransactionInput) => BuiltFrameTransaction!CodecError
 }
 
+function failureMessage(cause: unknown, fallback: string): string {
+  if (typeof cause === "object" && cause !== null && "message" in cause && typeof cause.message === "string") {
+    return cause.message
+  }
+  return fallback
+}
+
 function toCodecError(operation: string, cause: unknown): CodecError {
   return new CodecError({
     operation,
-    message: cause instanceof Error ? cause.message : String(cause),
+    message: failureMessage(cause, String(cause)),
     cause,
   })
 }
@@ -242,7 +249,7 @@ effect function signLocalPqFrameTx(
       new TransportError({
         transport: transportName,
         method: "eth_signTransaction",
-        message: cause instanceof Error ? cause.message : fallbackErrorMessage,
+        message: failureMessage(cause, fallbackErrorMessage),
         cause,
       }),
   })
@@ -264,7 +271,7 @@ export function SignerMlDsa(level: MlDsaLevel, secretKey: Uint8Array) {
           new InvalidConfigError({
             field: "secretKey",
             value: "[redacted]",
-            reason: cause instanceof Error ? cause.message : `Invalid ML-DSA-${level} secret key`,
+            reason: failureMessage(cause, `Invalid ML-DSA-${level} secret key`),
           }),
       })
       const transportName = `mldsa-${level}-signer`
@@ -292,7 +299,7 @@ export function SignerMlDsa(level: MlDsaLevel, secretKey: Uint8Array) {
               new TransportError({
                 transport: transportName,
                 method: "eth_sign",
-                message: cause instanceof Error ? cause.message : "ML-DSA signing failed",
+                message: failureMessage(cause, "ML-DSA signing failed"),
                 cause,
               }),
           })
@@ -322,7 +329,7 @@ export function SignerLeanSphincs(seed: Uint8Array, preset: LeanSphincsPreset = 
           new InvalidConfigError({
             field: "seed",
             value: "[redacted]",
-            reason: cause instanceof Error ? cause.message : "Invalid LeanSphincs 48-byte seed",
+            reason: failureMessage(cause, "Invalid LeanSphincs 48-byte seed"),
           }),
       })
       const address = try Effect.try({
@@ -331,7 +338,7 @@ export function SignerLeanSphincs(seed: Uint8Array, preset: LeanSphincsPreset = 
           new InvalidConfigError({
             field: "seed",
             value: "[redacted]",
-            reason: cause instanceof Error ? cause.message : "Invalid LeanSphincs public key",
+            reason: failureMessage(cause, "Invalid LeanSphincs public key"),
           }),
       })
       const transportName = `lean-sphincs-${preset}-signer`
@@ -363,7 +370,7 @@ export function SignerLeanSphincs(seed: Uint8Array, preset: LeanSphincsPreset = 
               new TransportError({
                 transport: transportName,
                 method: "eth_sign",
-                message: cause instanceof Error ? cause.message : "LeanSphincs signing failed",
+                message: failureMessage(cause, "LeanSphincs signing failed"),
                 cause,
               }),
           })
