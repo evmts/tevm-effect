@@ -57,7 +57,9 @@ Core `@tevm/effect`, `@tevm/effect/platform/wasm`, and `@tevm/effect/replay` hav
 - **`forkSimulate` & `forkTraceTransaction`** (`@tevm/effect/replay`) — async, Workers-safe fork simulation and `callTracer` transaction replay with lazy RPC state hydration, OP Stack `0x7e` deposit transaction support, and bundled `@tevm/effect/zevm-call.wasm` engine (`wasmCallEngine(WasmSource.Module | WasmSource.Bytes | WasmSource.Url)`).
 - **OP Stack & Base Fork Schedules** (`@tevm/effect/replay`) — `BASE_MAINNET_REPLAY`, `BASE_SEPOLIA_REPLAY`, `ETH_MAINNET_REPLAY`, `chainConfigForId`, `replayRulesAt`, `isB20Address`, `isGuardedPrecompile`, `effectiveGasPrice`, `intrinsicGas`, `buildCallFrameTree`, and `decodeErrorStringRevert`.
 
-## Voltaire & `voltaire-effect` v2 Integration (`@tevm/effect/voltaire`)
+## Voltaire integration (`@tevm/effect/voltaire`)
+
+Signing, hashing and post-quantum operations use the `Crypto` service from this entry point. It defaults to the implementation in `@tevm/voltaire/CryptoService` (Voltaire 0.7 or later). Supply another backend with `Layer.succeed(Crypto, backend)`. Use `fromCryptoResult` to preserve a Voltaire operation’s error type in the Effect error channel. The transport adapters below also support clients built with `voltaire-effect`.
 
 - `VoltaireAbiCodecLive` — drop-in `AbiCodec` Layer powered by `@tevm/voltaire/Abi` + `Keccak256`.
 - `toVoltaireTransport()` — matches `voltaire-effect` v2's `Transport` contract (`request` + `requestBatch`).
@@ -154,3 +156,7 @@ pnpm run bench -- --smoke
 ```
 
 The hermetic `pnpm test` suite exercises the native Zig `@evmts/zevm` binary automatically via its devDependency (`ZEVM_MODULE_PATH` or a sibling `../zevm` checkout overrides it). When a sibling `../voltaire/packages/voltaire-effect` checkout (or `VOLTAIRE_EFFECT_PATH`) is present, `pnpm test` and `pnpm exec smthrs run //:test-native` also run live `voltaire-effect` v2 cross-repo interop tests.
+
+## npm releases
+
+Run the **Release** workflow on `main` after updating the package version and lockfile. The workflow runs CI, packs the tested build and publishes the archive with provenance. Configure the npm trusted publisher on `@tevm/effect` for `evmts/tevm-effect`, workflow `release.yml`, with direct publishing enabled and the environment field empty. This repository publishes stable major versions 2 and above. Bundler maintains the 1.x line under the `legacy` tag.

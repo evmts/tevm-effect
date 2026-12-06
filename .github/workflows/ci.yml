@@ -4,6 +4,11 @@ on:
   push:
     branches: [main]
   pull_request:
+  workflow_call:
+    inputs:
+      pack-release:
+        type: boolean
+        default: false
 
 jobs:
   check:
@@ -25,6 +30,15 @@ jobs:
       - run: pnpm run test:fuzz
       - run: pnpm run bench -- --smoke
       - run: node scripts/check-package-exports.mjs
+      - name: Pack tested release
+        if: inputs.pack-release
+        run: npm pack --ignore-scripts --pack-destination "$RUNNER_TEMP"
+      - uses: actions/upload-artifact@v4
+        if: inputs.pack-release
+        with:
+          name: tevm-effect-release
+          path: ${{ runner.temp }}/tevm-effect-*.tgz
+          if-no-files-found: error
 
   formal:
     name: Formal verification (Lean 4)
@@ -44,7 +58,7 @@ jobs:
         run: |
           cd formal
           lake build
-          ! grep -En '^[[:space:]]*axiom[[:space:]]' TevmEffectFormal.lean
+          if grep -En '^[[:space:]]*axiom[[:space:]]' TevmEffectFormal.lean; then exit 1; fi
           axioms=$(lake env lean --stdin <<'EOF'
           import TevmEffectFormal
           #print axioms TevmEffectFormal.snapshot_revert_exact_roundtrip

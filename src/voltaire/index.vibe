@@ -9,6 +9,9 @@
 //   - `toEip1193Provider()`: standard EIP-1193 provider bridge for `CustomTransport` / viem / wagmi
 //   - `SignerLocalVoltaire(privateKey)`: local Secp256k1 `Signer` Layer
 
+import { Crypto } from "./crypto.ts"
+export { Crypto, fromCryptoResult } from "./crypto.ts"
+
 import { sendTransaction } from "../actions/eth.vibe"
 import { CodecError, InvalidConfigError, TransportError } from "../errors.vibe"
 import { parseJson, stringifyJson } from "../hex.vibe"
@@ -26,15 +29,12 @@ import type {
   TransactionRequest,
 } from "../types.vibe"
 import {
-  voltaireAddressFromPrivateKey,
   voltaireDecodeCustomError,
   voltaireDecodeEventLog,
   voltaireDecodeFunctionResult,
   voltaireDecodeParameters,
   voltaireEncodeDeployData,
   voltaireEncodeFunctionData,
-  voltaireKeccak256,
-  voltaireSignPersonalMessage,
 } from "./native-voltaire.ts"
 
 // ── Revert Reason Decoding (mirrors voltaire-effect v2) ──────────────────────
@@ -167,15 +167,12 @@ export const VoltaireAbiCodecLive = Layer.succeed(AbiCodec, {
     }
   },
   effect keccak256(data: Hex) {
-    return try Effect.try({
-      try: () => voltaireKeccak256(data),
-      catch: (cause) =>
-        new CodecError({
-          operation: "voltaire.keccak256",
-          message: cause instanceof Error ? cause.message : String(cause),
-          cause,
-        }),
-    })
+    const crypto = try Crypto
+    const result = crypto.keccak256Hex(data)
+    if (!result.ok) {
+      throw new CodecError({ operation: "voltaire.keccak256", message: result.error.message, cause: result.error })
+    }
+    return result.value
   },
 })
 
@@ -364,38 +361,33 @@ export function SignerLocalVoltaire(privateKeyHex: Hex) {
     Signer,
     effect {
       const transport = try Transport
-      const address = try Effect.try({
-        try: () => voltaireAddressFromPrivateKey(privateKeyHex),
-        catch: (cause) =>
-          new InvalidConfigError({
-            field: "privateKeyHex",
-            value: "[redacted]",
-            reason: cause instanceof Error ? cause.message : "Invalid private key",
-          }),
-      })
-
+      const crypto = try Crypto
+      const derived = crypto.addressFromPrivateKey(privateKeyHex)
+      if (!derived.ok) {
+        throw new InvalidConfigError({ field: "privateKeyHex", value: "[redacted]", reason: derived.error.message })
+      }
       return {
-        address,
+        address: derived.value,
         effect signMessage(data: Hex) {
-          return try Effect.try({
-            try: () => voltaireSignPersonalMessage(privateKeyHex, data),
-            catch: (cause) =>
-              new TransportError({
-                transport: "voltaire-local-signer",
-                method: "eth_sign",
-                message: cause instanceof Error ? cause.message : "Local Secp256k1 signing failed",
-                cause,
-              }),
-          })
+          const signed = crypto.signPersonalMessage(privateKeyHex, data)
+          if (!signed.ok) {
+            throw new TransportError({
+              transport: "voltaire-local-signer",
+              method: "eth_sign",
+              message: signed.error.message,
+              cause: signed.error,
+            })
+          }
+          return signed.value
         },
         effect signTransaction(tx: TransactionRequest) {
           provide Transport = transport {
-            return try transport.request<Hex>("eth_signTransaction", [{ ...tx, from: address }])
+            return try transport.request<Hex>("eth_signTransaction", [{ ...tx, from: derived.value }])
           }
         },
         effect sendTransaction(tx: TransactionRequest) {
           provide Transport = transport {
-            return try sendTransaction({ ...tx, from: address })
+            return try sendTransaction({ ...tx, from: derived.value })
           }
         },
       }

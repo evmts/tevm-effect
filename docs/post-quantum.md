@@ -1,6 +1,6 @@
 # Post-Quantum Cryptography & EIP-8141 in `@tevm/effect`
 
-`@tevm/effect/voltaire` exposes post-quantum cryptography and Hegotá (`EIP-8141`) Frame Transactions as first-class Effect services and `Signer` Layers (using `@noble/post-quantum` for NIST FIPS-204/203 and `@tevm/voltaire` for Keccak-256 `LeanSphincs` V2 and RLP encoding):
+`@tevm/effect/voltaire` exposes post-quantum cryptography and Hegotá (`EIP-8141`) Frame Transactions as first-class Effect services and `Signer` Layers (using the injected Voltaire `Crypto` service for ML-DSA, ML-KEM and Keccak-256 `LeanSphincs` V2, and Voltaire RLP encoding):
 
 ## Services & Layers
 

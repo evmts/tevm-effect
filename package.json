@@ -79,14 +79,13 @@
     "check": "vibelang format --check && vibelang lint -p tsconfig.test.json && vitest run"
   },
   "dependencies": {
-    "@noble/post-quantum": "^0.7.1",
     "effect": "4.1.1",
     "vibelang-runtime": "0.0.15"
   },
   "peerDependencies": {
     "@effect/platform-node": "4.1.1",
     "@evmts/zevm": ">=0.1.0",
-    "@tevm/voltaire": ">=0.4.0"
+    "@tevm/voltaire": ">=0.7.0"
   },
   "peerDependenciesMeta": {
     "@effect/platform-node": {
@@ -105,7 +104,7 @@
     "@evmts/zevm": "^0.1.0",
     "@smthrs/cli": "1.0.0-rc.18",
     "@smthrs/targets": "1.0.0-rc.18",
-    "@tevm/voltaire": "^0.4.0",
+    "@tevm/voltaire": "^0.7.0",
     "@types/node": "^22.15.0",
     "vibelang": "0.0.15",
     "vibelang-vite": "0.0.15",
