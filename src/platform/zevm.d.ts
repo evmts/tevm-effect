@@ -1,6 +1,14 @@
 declare module "@evmts/zevm" {
   export interface NativeNodeConfig {
     readonly chain_id?: number
+    readonly hardfork?: string
+    readonly datadir?: string
+    readonly storage_engine?: "flat_lsm" | "legacy_disk"
+    readonly cache_mb?: number
+    readonly history_retention?: number
+    readonly era1_dir?: string
+    readonly genesis_alloc_path?: string
+    readonly allow_engine_methods?: boolean
   }
 
   export class NativeNode {

@@ -22,10 +22,22 @@ export interface RawZevmLightClient {
   close(): void
 }
 
+export interface RawZevmNativeConfig {
+  chain_id?: number
+  hardfork?: string
+  datadir?: string
+  storage_engine?: "flat_lsm" | "legacy_disk"
+  cache_mb?: number
+  history_retention?: number
+  era1_dir?: string
+  genesis_alloc_path?: string
+  allow_engine_methods?: boolean
+}
+
 export interface RawZevmModule {
   readonly version: () => string
   readonly abiVersion: () => number
-  readonly NativeNode: new (config?: { chain_id?: number; hardfork?: string }) => RawZevmNativeNode
+  readonly NativeNode: new (config?: RawZevmNativeConfig) => RawZevmNativeNode
   readonly LightClient: new (
     network: number,
     beaconRpcUrl: string,
@@ -110,5 +122,23 @@ export async function loadZevmModule(options: NodeZevmBackendOptions = {}): Prom
 function assertValidZevmModule(mod: Partial<RawZevmModule>, source: string): asserts mod is RawZevmModule {
   if (typeof mod.NativeNode !== "function") {
     throw new Error(`Module loaded from "${source}" does not export NativeNode`)
+  }
+}
+
+export function createNativeNodeWithFallback(
+  mod: RawZevmModule,
+  config: RawZevmNativeConfig,
+  hasFullClientConfig: boolean,
+): RawZevmNativeNode {
+  try {
+    return new mod.NativeNode(config)
+  } catch (err) {
+    // @evmts/zevm@0.1.0 only accepts `chain_id` and rejects `hardfork`.
+    if (!hasFullClientConfig && config.hardfork !== undefined) {
+      const fallback: { chain_id?: number } = {}
+      if (config.chain_id !== undefined) fallback.chain_id = config.chain_id
+      return new mod.NativeNode(fallback)
+    }
+    throw err
   }
 }

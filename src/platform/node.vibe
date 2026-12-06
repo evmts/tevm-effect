@@ -12,6 +12,7 @@ import {
 } from "../services/backend.vibe"
 import type { Address, Bytes32, Hex, QuantityHex } from "../types.vibe"
 import {
+  createNativeNodeWithFallback,
   lightStatusCodeToName,
   loadZevmModule,
   networkNameToCode,
@@ -71,12 +72,38 @@ export function ZevmBackendNode(options: NodeZevmBackendOptions = {}) {
           })
         },
         effect createNode(config: NativeNodeConfig) {
-          const nativeConfig: { chain_id?: number } = {}
+          const nativeConfig: {
+            chain_id?: number
+            hardfork?: string
+            datadir?: string
+            storage_engine?: "flat_lsm" | "legacy_disk"
+            cache_mb?: number
+            history_retention?: number
+            era1_dir?: string
+            genesis_alloc_path?: string
+            allow_engine_methods?: boolean
+          } = {}
           if (config.chainId !== undefined) nativeConfig.chain_id = config.chainId
+          if (config.hardfork !== undefined) nativeConfig.hardfork = config.hardfork
+          if (config.datadir !== undefined) nativeConfig.datadir = config.datadir
+          if (config.storageEngine !== undefined) nativeConfig.storage_engine = config.storageEngine
+          if (config.cacheMb !== undefined) nativeConfig.cache_mb = config.cacheMb
+          if (config.historyRetention !== undefined) nativeConfig.history_retention = config.historyRetention
+          if (config.era1Dir !== undefined) nativeConfig.era1_dir = config.era1Dir
+          if (config.genesisAllocPath !== undefined) nativeConfig.genesis_alloc_path = config.genesisAllocPath
+          if (config.allowEngineMethods !== undefined) nativeConfig.allow_engine_methods = config.allowEngineMethods
+
+          const hasFullClientConfig = config.datadir !== undefined
+            || config.storageEngine !== undefined
+            || config.cacheMb !== undefined
+            || config.historyRetention !== undefined
+            || config.era1Dir !== undefined
+            || config.genesisAllocPath !== undefined
+            || config.allowEngineMethods !== undefined
 
           const rawNode = try acquireRelease(
             Effect.try({
-              try: () => new mod.NativeNode(nativeConfig),
+              try: () => createNativeNodeWithFallback(mod, nativeConfig, hasFullClientConfig),
               catch: (cause) =>
                 new ZevmBindingError({
                   reason: cause instanceof Error ? cause.message : "Failed to create ZEVM NativeNode",

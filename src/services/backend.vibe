@@ -6,9 +6,18 @@
 import { ZevmBindingError } from "../errors.vibe"
 import type { Address, Bytes32, Hex, QuantityHex } from "../types.vibe"
 
+export type StorageEngine = "flat_lsm" | "legacy_disk"
+
 export interface NativeNodeConfig {
   readonly chainId?: number
   readonly hardfork?: string
+  readonly datadir?: string
+  readonly storageEngine?: StorageEngine
+  readonly cacheMb?: number
+  readonly historyRetention?: number
+  readonly era1Dir?: string
+  readonly genesisAllocPath?: string
+  readonly allowEngineMethods?: boolean
 }
 
 /** Low-level isolated ZEVM execution node handle. Managed by Effect Scope. */
