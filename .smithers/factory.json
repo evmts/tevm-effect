@@ -189,6 +189,98 @@
       }
     },
     {
+      "id": "deps-rebuild",
+      "description": "Daily upstream @evmts/zevm, voltaire-effect, and vibelang drift probe, package export verification, typecheck, and property tests.",
+      "summary": null,
+      "featured": false,
+      "kind": "ts",
+      "path": ".smithers/flows/deps-rebuild/flow.ts",
+      "capabilities": [
+        "sandbox:job"
+      ],
+      "model": null,
+      "modelInvocable": true,
+      "inputSchema": {
+        "dialect": "draft-2020-12",
+        "schema": {
+          "type": "object",
+          "properties": {
+            "run": {
+              "type": "string"
+            },
+            "repo": {
+              "type": "string"
+            },
+            "sha": {
+              "type": "string"
+            },
+            "ref": {
+              "type": "string"
+            },
+            "event": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "run",
+            "repo",
+            "sha",
+            "ref",
+            "event"
+          ],
+          "additionalProperties": true
+        },
+        "definitions": {}
+      },
+      "flows": []
+    },
+    {
+      "id": "gardening",
+      "description": "Daily repository gardening for evmts/tevm-effect: prompt integrity, VibeLang build/typecheck/lint/format, export parity, and hermetic tests.",
+      "summary": null,
+      "featured": false,
+      "kind": "ts",
+      "path": ".smithers/flows/gardening/flow.ts",
+      "capabilities": [
+        "sandbox:job"
+      ],
+      "model": null,
+      "modelInvocable": true,
+      "inputSchema": {
+        "dialect": "draft-2020-12",
+        "schema": {
+          "type": "object",
+          "properties": {
+            "run": {
+              "type": "string"
+            },
+            "repo": {
+              "type": "string"
+            },
+            "sha": {
+              "type": "string"
+            },
+            "ref": {
+              "type": "string"
+            },
+            "event": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "run",
+            "repo",
+            "sha",
+            "ref",
+            "event"
+          ],
+          "additionalProperties": true
+        },
+        "definitions": {}
+      },
+      "flows": []
+    },
+    {
       "id": "uphill",
       "description": "Score continuous footprint, quality, and architecture metrics with Uphill.",
       "summary": null,
@@ -266,6 +358,34 @@
         "on": "manual",
         "flow": "uphill",
         "title": "Run Uphill audit"
+      },
+      {
+        "on": "cron",
+        "flow": "gardening",
+        "title": "Daily repository gardening",
+        "cron": "40 6 * * *",
+        "timezone": "America/Los_Angeles",
+        "overlap": "skip",
+        "catchUp": "none"
+      },
+      {
+        "on": "manual",
+        "flow": "gardening",
+        "title": "Run Daily repository gardening"
+      },
+      {
+        "on": "cron",
+        "flow": "deps-rebuild",
+        "title": "Daily upstream deps & ABI rebuild check",
+        "cron": "50 4 * * *",
+        "timezone": "America/Los_Angeles",
+        "overlap": "skip",
+        "catchUp": "none"
+      },
+      {
+        "on": "manual",
+        "flow": "deps-rebuild",
+        "title": "Run Daily upstream deps & ABI rebuild check"
       }
     ]
   }

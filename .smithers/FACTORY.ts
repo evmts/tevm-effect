@@ -38,7 +38,31 @@ export const upstreamProbe = S.Flow({
 
 export const factory = S.Factory({
   triggers: {
-    "manual-uphill": { _tag: "TriggerBinding", flow: "uphill", on: { _tag: "Manual" }, title: "Run Uphill audit" }
+    "manual-uphill": { _tag: "TriggerBinding", flow: "uphill", on: { _tag: "Manual" }, title: "Run Uphill audit" },
+    "gardening-daily": {
+      _tag: "TriggerBinding",
+      flow: "gardening",
+      on: { _tag: "Cron", cron: "40 6 * * *", timezone: "America/Los_Angeles", overlap: "skip", catchUp: "none" },
+      title: "Daily repository gardening"
+    },
+    "gardening-manual": {
+      _tag: "TriggerBinding",
+      flow: "gardening",
+      on: { _tag: "Manual" },
+      title: "Run Daily repository gardening"
+    },
+    "deps-rebuild-daily": {
+      _tag: "TriggerBinding",
+      flow: "deps-rebuild",
+      on: { _tag: "Cron", cron: "50 4 * * *", timezone: "America/Los_Angeles", overlap: "skip", catchUp: "none" },
+      title: "Daily upstream deps & ABI rebuild check"
+    },
+    "deps-rebuild-manual": {
+      _tag: "TriggerBinding",
+      flow: "deps-rebuild",
+      on: { _tag: "Manual" },
+      title: "Run Daily upstream deps & ABI rebuild check"
+    }
   },
   summary: "tevm-effect: incremental VibeLang CI, Effect Layer DI and EVM correctness review, and weekly Effect/VibeLang/Voltaire drift probes.",
   flows: [review, issueRepro, issuePoc, prTriage, upstreamProbe],
