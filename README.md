@@ -4,52 +4,147 @@
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](./LICENSE)
 [![Formal Verification: Lean 4](https://img.shields.io/badge/Formal-Lean%204%20(0%20sorry)-brightgreen.svg)](./formal/TevmEffectFormal.lean)
 
-An Effect-native, aggressively dependency-injected Ethereum execution & developer node powered by **[ZEVM](https://github.com/evmts/zevm)** and **[Voltaire](https://github.com/evmts/voltaire)** (`@tevm/voltaire`), written in **[VibeLang](https://vibelang.sh)** targeting **Effect 4** (emitting standard ESM JavaScript + `.d.ts` declarations for both VibeLang and Effect 4 TypeScript consumers).
+An Effect-native, dependency-injected Ethereum execution and developer node powered by **[ZEVM](https://zevm.sh)** (`@evmts/zevm`) and **[Voltaire](https://voltaire.tevm.sh)** (`@tevm/voltaire`), written in **[VibeLang](https://vibelang.sh)** targeting **Effect 4** and emitting standard ESM JavaScript + `.d.ts` declarations for VibeLang and TypeScript consumers.
 
-## Upgrading from the legacy package
+## Installation
 
-Version 2 introduces a new public API built on Effect 4. Applications using the legacy utilities can pin their existing 1.x prerelease while migrating. Import the Node backend from `@tevm/effect/platform/node`, the WebAssembly backend from `@tevm/effect/platform/wasm`, the Workers-safe OP Stack fork replay engine from `@tevm/effect/replay`, Voltaire & post-quantum adapters from `@tevm/effect/voltaire`, and the in-memory backend from `@tevm/effect/testing`.
+Requires Node.js `^22.22.3 || >=24.11.1` (for the Node platform adapter) or any modern ES runtime (Bun, Deno, browsers, Cloudflare Workers) for core, WASM, and replay entrypoints.
 
-## Architecture — Everything Is a Composable Effect Service
+```bash
+pnpm add @tevm/effect effect
+```
 
-Core `@tevm/effect`, `@tevm/effect/platform/wasm`, and `@tevm/effect/replay` have **zero `node:*` imports** and run identically on Node, Bun, Deno, browsers, and Cloudflare Workers by swapping Layers:
+Install optional peer dependencies only for the adapters you use:
+
+```bash
+# Native Node-API ZEVM backend (@tevm/effect/platform/node)
+pnpm add @evmts/zevm
+
+# Full Solidity ABI codec, Keccak-256, local Secp256k1 & post-quantum signers (@tevm/effect/voltaire)
+pnpm add @tevm/voltaire
+
+# Node HTTP JSON-RPC server (serveJsonRpcNode in @tevm/effect/platform/node)
+pnpm add @effect/platform-node
+```
+
+## Tevm Stack & Choosing a Package
+
+`@tevm/effect` is the Effect 4 execution-node layer in the **[Tevm](https://tevm.sh)** Ethereum stack:
+
+| Layer | Projects | Role |
+| --- | --- | --- |
+| **Primitives & Crypto** | **[Voltaire](https://voltaire.tevm.sh)** (`evmts/voltaire`) | Ethereum primitives, Solidity ABI, Keccak-256, and native cryptography |
+| **EVM Engines** | **[Guillotine](https://guillotine.tevm.sh)** (`evmts/guillotine`), **[guillotine-mini](https://mini.tevm.sh)** (`evmts/guillotine-mini`) | High-performance 3-tier Zig EVM (JIT, Block-STM, L2s) and minimal spec-first Zig/WASM reference EVM |
+| **Execution Nodes** | **[ZEVM](https://zevm.sh)** (`evmts/zevm`), **[Tevm](https://tevm.sh)** (`evmts/tevm`), **`@tevm/effect`** (`evmts/tevm-effect`) | Embeddable Zig full/light node (`flat_lsm`), viem-compatible TypeScript node & toolkit, and Effect 4 DI node |
+| **App Frameworks & Apps** | **[Stax](https://stack.tevm.sh)** (`evmts/stax`), **[Tevm Games](https://games.tevm.sh)** (`evmts/tevm-games`) | Local-first full-stack Ethereum framework & Simulator Studio; browser arcade with verifiable state channels on Base |
+| **Benchmarks** | **[benchmark-methodology](https://github.com/evmts/benchmark-methodology)**, **[evm-client-benchmarks](https://github.com/evmts/evm-client-benchmarks)** | Reproducible cross-client EVM benchmarking methodology and harness |
+
+Choose the right entrypoint for your project:
+
+- **Choose `@tevm/effect`** when building Effect 4 or VibeLang applications that need typed dependency injection (`Layer`), `Scope`-managed native/WASM resource lifecycles, typed `Data.TaggedError` error channels, `Stream`-native block/log/event pipelines, and zero-`node:*` portability across Node, Bun, Deno, browsers, and Cloudflare Workers.
+- **Choose [`tevm`](https://tevm.sh)** when you want a viem-compatible TypeScript client (`createMemoryClient`, `createFullClient`, `createLightClient`), Solidity bundler plugins, contract helpers, CLI, or MCP server with standard Promise APIs.
+- **Choose raw [`@evmts/zevm`](https://zevm.sh) or [`@tevm/voltaire`](https://voltaire.tevm.sh)** directly when embedding the Zig node / C ABI without an Effect service layer or using standalone Ethereum primitives and cryptography.
+
+## Upgrading from 1.x
+
+Version `2.0.0` introduces an Effect 4 API split across dedicated subpath exports. Applications on 1.x prereleases can stay pinned while migrating:
+
+- `@tevm/effect` — core services, actions, streams, HTTP router, and composed layers (zero `node:*` imports)
+- `@tevm/effect/platform/node` — `ZevmBackendNode` and `serveJsonRpcNode`
+- `@tevm/effect/platform/wasm` — `ZevmBackendWasm` (Cloudflare Workers, browsers, Node)
+- `@tevm/effect/replay` — Workers-safe OP Stack / Ethereum fork simulation and `callTracer` replay
+- `@tevm/effect/zevm-call.wasm` — bundled stateless call-level WASM engine for `@tevm/effect/replay`
+- `@tevm/effect/voltaire` — `VoltaireAbiCodecLive`, `VoltaireAbiCodec`, `toVoltaireTransport`, `toEip1193Provider`, `SignerLocalVoltaire`, and post-quantum EIP-8141 services
+- `@tevm/effect/testing` — `ZevmBackendMemory` and `DEFAULT_DEV_ACCOUNTS`
+
+## Architecture — Composable Effect Services
+
+Core `@tevm/effect`, `@tevm/effect/platform/wasm`, and `@tevm/effect/replay` contain **zero `node:*` imports** and run on Node, Bun, Deno, browsers, and Cloudflare Workers by swapping Layers:
 
 | Service | Purpose | Built-in Layers |
 | --- | --- | --- |
-| `Common` | Chain ID, hardfork (`frontier`..`osaka`), gas limit, mining & fork config | `TevmLocalCommon`, `AnvilCommon`, `MainnetCommon`, `SepoliaCommon`, `HoleskyCommon`, `HoodiCommon`, `OptimismCommon`, `BaseCommon`, `ArbitrumCommon`, `makeCommonLayer`, combinators `withChainId`, `withHardfork`, `withMining`, `withFork` |
-| `ZevmBackend` | Platform-agnostic low-level engine & light-client boundary | `ZevmBackendNode` (`@tevm/effect/platform/node`), `ZevmBackendWasm` (`@tevm/effect/platform/wasm`), `ZevmBackendMemory` (`@tevm/effect/testing`), `ZevmBackendFromTransport` (remote HTTP/browser/Worker) |
+| `Common` | Chain ID, hardfork (`frontier`..`osaka`), gas limit, mining, and fork config | `TevmLocalCommon`, `AnvilCommon`, `MainnetCommon`, `SepoliaCommon`, `HoleskyCommon`, `HoodiCommon`, `OptimismCommon`, `BaseCommon`, `ArbitrumCommon`, `makeCommonLayer`, combinators `withChainId`, `withHardfork`, `withMining`, `withFork` |
+| `ZevmBackend` | Platform-agnostic low-level engine and light-client boundary (`NativeNodeConfig`, `StorageEngine`) | `ZevmBackendNode` (`@tevm/effect/platform/node`), `ZevmBackendWasm` (`@tevm/effect/platform/wasm`), `ZevmBackendMemory` (`@tevm/effect/testing`), `ZevmBackendFromTransport` |
 | `Evm` | Serialized (`Semaphore`), scoped (`acquireRelease`), observable (`PubSub` + `Stream<EngineEvent>`) execution engine | `EvmLive` |
 | `Transport` | Dependency-injected JSON-RPC transport | `TransportFromEvm`, `HttpTransport` (Effect `HttpClient`), `testTransport`, `fallbackTransport`, decorators `withTransportRetry`, `withTransportTimeout`, `withTransportLogging`, `withTransportCache`, `withTransportRateLimit`, `withTransportHooks`, `TransportWithPredeploys` |
-| `StateStorage` | State dump & checkpoint persistence | `StateStorageMemory` (Effect `Ref`), `StateStorageFileSystem` (Effect `FileSystem` + `Path`) |
-| `AbiCodec` | ABI encoding/decoding & Keccak-256 | `AbiCodecZevm` (zero-dep `web3_sha3`), `VoltaireAbiCodecLive` (`@tevm/effect/voltaire`, full dynamic Solidity ABI + local Keccak-256), `VoltaireAbiCodec(adapter)` |
-| `Signer` | Transaction & EIP-191 message signing | `SignerManagedAccount`, scoped `SignerImpersonated` (auto-revokes on Scope exit), `SignerLocalVoltaire` (`@tevm/effect/voltaire`, Secp256k1), `SignerMlDsa` & `SignerLeanSphincs` (`@tevm/effect/voltaire`, EIP-8141 post-quantum) |
+| `StateStorage` | State dump and checkpoint persistence | `StateStorageMemory` (Effect `Ref`), `StateStorageFileSystem` (Effect `FileSystem` + `Path`) |
+| `AbiCodec` | ABI encoding/decoding and Keccak-256 | `AbiCodecZevm` (zero-dep `web3_sha3`), `VoltaireAbiCodecLive` (`@tevm/effect/voltaire`), `VoltaireAbiCodec(adapter)` |
+| `Signer` | Transaction and EIP-191 message signing | `SignerManagedAccount`, scoped `SignerImpersonated`, `SignerLocalVoltaire` (`@tevm/effect/voltaire`, Secp256k1), `SignerMlDsa` & `SignerLeanSphincs` (`@tevm/effect/voltaire`, EIP-8141 post-quantum) |
 | `PostQuantumCrypto` | NIST FIPS-204 ML-DSA, FIPS-203 ML-KEM, Keccak-256 `LeanSphincs`, and EIP-8141 Type `0x06` Frame Transactions | `PostQuantumCryptoLive` (`@tevm/effect/voltaire`) |
-| `CallEngine` / `ReplayRpc` / `ReplayMeter` | Workers-safe async fork simulation & `callTracer` replay engine | `wasmCallEngine`, `callEngineFromFunction`, `ReplayRpcLayer`, `ReplayMeterLive`, `ReplayMeterNoop` (`@tevm/effect/replay`) |
+| `CallEngine` / `ReplayRpc` / `ReplayMeter` | Workers-safe async fork simulation and `callTracer` replay engine | `wasmCallEngine`, `callEngineFromFunction`, `ReplayRpcLayer`, `ReplayMeterLive`, `ReplayMeterNoop` (`@tevm/effect/replay`) |
 | `NonceManager` | Fiber-safe concurrent monotonic nonce tracking | `NonceManagerLive` (`Semaphore` + `Ref`) |
 | `Predeploys` | Declarative Layer-composed contract predeployment | `makePredeploysLayer`, `withPredeploy`, `withPredeploys`, `installPredeploys`, `TransportWithPredeploys` |
-| `LightClient` | Proof-backed, consensus-anchored ZEVM light client | `LightClientLive` + reactive `syncStream` |
+| `LightClient` | Proof-backed, consensus-anchored ZEVM light client | `LightClientLive` + reactive `syncStream`, plus `getLightSyncStatus` |
 | `SubscriptionManager` | Platform-agnostic `eth_subscribe` / `eth_unsubscribe` multiplexer | `SubscriptionManagerLive` (`PubSub` + `Stream` + scoped fibers) |
 | Ambient `Context.Reference` | Effect 4 zero-plumbing config | `RpcTimeout`, `RpcTracing`, `BlockPollInterval`, `DefaultGasLimit` (`withRpcTimeout`, `withRpcTracing`, `withBlockPollInterval`, `withDefaultGasLimit`) |
 
-## Effect Streams as First-Class Data Structures
+## ZEVM Full-Client (`flat_lsm`) Storage Options
 
-- `blockStream` — historical backfill + live watching (TestClock-friendly, backpressure-aware)
-- `transactionStream` — flat stream of `TransactionObject`s across blocks
-- `logStream` — chunked historical backfill + live watching
+`NativeNodeConfig` (exported from `@tevm/effect`) exposes ZEVM's persistent full-client options, and `ZevmBackendNode` (`@tevm/effect/platform/node`) forwards every set field to `@evmts/zevm`'s `NativeNode` constructor inside an Effect `Scope`:
+
+| `NativeNodeConfig` field | `@evmts/zevm` wire key | Type | Purpose |
+| --- | --- | --- | --- |
+| `chainId` | `chain_id` | `number` | Chain ID (defaults to ZEVM's default when omitted) |
+| `hardfork` | `hardfork` | `string` | Hardfork name (`frontier`..`osaka`) |
+| `datadir` | `datadir` | `string` | Persistent on-disk data directory |
+| `storageEngine` | `storage_engine` | `StorageEngine` (`"flat_lsm" \| "legacy_disk"`) | On-disk storage backend |
+| `cacheMb` | `cache_mb` | `number` | Storage cache budget in MiB |
+| `historyRetention` | `history_retention` | `number` | Number of historical blocks retained |
+| `era1Dir` | `era1_dir` | `string` | Directory containing Era1 pre-merge history archives |
+| `genesisAllocPath` | `genesis_alloc_path` | `string` | Path to a JSON genesis allocation file |
+| `allowEngineMethods` | `allow_engine_methods` | `boolean` | Enable `engine_*` consensus JSON-RPC methods on the node |
+
+`EvmLive` creates its node with `{ chainId, hardfork }` from `Common`. To open a persistent `flat_lsm` full client, call `ZevmBackend.createNode(config)` inside a `Scope` (or wrap `ZevmBackendNode` in a custom Layer). When none of the full-client fields are specified, `ZevmBackendNode` automatically falls back to `{ chain_id }` on `@evmts/zevm@0.1.0` builds that reject `hardfork`; passing any full-client option forwards the full config directly and requires a `flat_lsm`-capable `@evmts/zevm` build (fails with `ZevmBindingError` otherwise).
+
+```ts
+import { Effect } from "effect"
+import { ZevmBackend, type NativeNodeConfig } from "@tevm/effect"
+import { ZevmBackendNode } from "@tevm/effect/platform/node"
+
+const config: NativeNodeConfig = {
+  chainId: 1,
+  hardfork: "osaka",
+  datadir: "./.zevm-data",
+  storageEngine: "flat_lsm",
+  cacheMb: 512,
+  historyRetention: 128,
+  allowEngineMethods: true,
+}
+
+const program = Effect.scoped(
+  Effect.gen(function* () {
+    const backend = yield* ZevmBackend
+    const node = yield* backend.createNode(config)
+    return yield* node.rpc(JSON.stringify({ jsonrpc: "2.0", id: 1, method: "eth_chainId", params: [] }))
+  }),
+).pipe(
+  Effect.catchTag("ZevmBindingError", (err) =>
+    Effect.logError(`Failed to initialize ZEVM node: ${err.reason}`),
+  ),
+  Effect.provide(ZevmBackendNode()),
+)
+```
+
+## Effect Streams
+
+- `blockStream` — historical backfill and live watching (`TestClock`-friendly, backpressure-aware)
+- `transactionStream` — flat stream of `TransactionObject` values across blocks
+- `logStream` — chunked historical backfill and live watching
 - `contractEventStream` — decoded event stream via injected `AbiCodec`
 - `receiptStream` — concurrent receipt resolution
 - `accountBalanceStream` — reactive balance watcher deduplicated via `Stream.changesWith`
 - `stateAccountStream` — stream over all accounts in `zevm_dumpState`
 - `Evm.events` & `SubscriptionManager.notifications` — live `PubSub`-backed streams
 
-## Effect-Native Superpowers & Typed Errors
+## Scoped Mutations, Contracts & Typed Errors
 
 - **`withSnapshot(effect)`**: Takes a ZEVM snapshot and guarantees `zevm_revert` on normal completion, typed error, or fiber interruption.
-- **`withImpersonation(address, effect)`** & **`SignerImpersonated(address)`**: Automatically stops impersonating on Scope exit.
-- **Bound Contracts**: `bindContract({ address, abi })` returns `{ read, write, events }` as pure Effects over `Transport | AbiCodec`.
-- **Revert Decoding**: `decodeRevertReason` + `formatRevertReason` (`ErrorString`, `Panic`, ABI `Custom`, `Raw`) powered by `@tevm/voltaire/Abi`.
+- **`withImpersonation(address, effect)`** & **`SignerImpersonated(address)`**: Automatically stops impersonating on `Scope` exit.
+- **Bound Contracts**: `bindContract({ address, abi })` returns `{ read, write, events }` as Effects over `Transport | AbiCodec`.
+- **Typed Error Hierarchy**: Every expected failure maps to a tagged error in `TevmError` (`ZevmBindingError`, `NodeClosedError`, `InvalidConfigError`, `TransportError`, `StorageError`, `CodecError`, `SnapshotNotFoundError`, `TransactionNotFoundError`, `BlockNotFoundError`, `ReceiptTimeoutError`, and `RpcError` variants such as `ExecutionRevertedError`, `ModeUnsupportedError`, `LightNotReadyError`, `ProofVerificationError`, `MalformedUpstreamProofError`, and `GasCapExceededError`).
+- **Revert Decoding**: `decodeRevertReason` + `formatRevertReason` (`ErrorString`, `Panic`, ABI `Custom`, `Raw`) powered by `@tevm/voltaire`.
 - **Platform-Agnostic HTTP JSON-RPC Server**: `makeJsonRpcHttpRouter` (`effect/http`) testable without a socket via `HttpRouter.toHttpEffect`, plus `serveJsonRpcNode` in `@tevm/effect/platform/node`.
-- **Complete ZEVM RPC Coverage**: `eth_*`, `zevm_*` (state, mining, snapshots, impersonation, time, fork, txpool, metadata), `debug_*`, `engine_*` (V1–V6), and `zevm_lightSyncStatus`.
+- **ZEVM RPC Coverage**: `eth_*`, `zevm_*` (state, mining, snapshots, impersonation, time, fork, txpool, metadata), `debug_*`, `engine_*` (`forkchoiceUpdated` V1–V4, `newPayload` V1–V5, `getPayload` V1–V6, `getBlobs` V1–V3, `getPayloadBodies` V1–V2), and `zevm_lightSyncStatus`.
 
 ## WebAssembly & OP Stack Fork Replay (`@tevm/effect/platform/wasm`, `@tevm/effect/replay`)
 
@@ -59,9 +154,10 @@ Core `@tevm/effect`, `@tevm/effect/platform/wasm`, and `@tevm/effect/replay` hav
 
 ## Voltaire & `voltaire-effect` v2 Integration (`@tevm/effect/voltaire`)
 
-- `VoltaireAbiCodecLive` — drop-in `AbiCodec` Layer powered by `@tevm/voltaire/Abi` + `Keccak256`.
+- `VoltaireAbiCodecLive` — drop-in `AbiCodec` Layer powered by `@tevm/voltaire` (full dynamic Solidity ABI + local Keccak-256).
+- `VoltaireAbiCodec(adapter)` — custom adapter Layer for `voltaire-effect` v2 codecs.
 - `toVoltaireTransport()` — matches `voltaire-effect` v2's `Transport` contract (`request` + `requestBatch`).
-- `toEip1193Provider()` — plug directly into `voltaire-effect` v2's `CustomTransport(provider)` so `voltaire-effect`'s `getChainId`, `getBalance`, `Contract`, `Multicall`, `Ens`, and `Streams` execute directly against in-process ZEVM!
+- `toEip1193Provider()` — plugs directly into `voltaire-effect` v2's `CustomTransport(provider)` so `voltaire-effect` actions execute against in-process ZEVM.
 - `SignerLocalVoltaire(privateKey)` — local Secp256k1 signer powered by `@tevm/voltaire`.
 - `PostQuantumCrypto` / `PostQuantumCryptoLive`, `SignerMlDsa(level, secretKey)`, and `SignerLeanSphincs(seed, preset)` — FIPS-204 ML-DSA, FIPS-203 ML-KEM, Keccak-256 `LeanSphincs`, and EIP-8141 Frame Transactions (see [`docs/post-quantum.md`](./docs/post-quantum.md)).
 
@@ -120,8 +216,8 @@ pnpm run lint
 pnpm run format:check
 pnpm test
 pnpm run test:fuzz
+pnpm run formal
 node scripts/check-package-exports.mjs
-pnpm exec smthrs ci '//...'
 ```
 
 ### Formal Verification (Lean 4)
@@ -133,12 +229,12 @@ pnpm exec smthrs ci '//...'
 - Transaction `intrinsicGas` lower bounds (`≥ 21,000` call, `≥ 53,000` create).
 
 ```bash
-cd formal && lake build
+pnpm run formal
 ```
 
 ### Fuzz Testing
 
-High-iteration `@effect/vitest` property & state-machine fuzzing (`src/testing/fuzz.test.vibe` and `src/services/properties.test.vibe`) exercises randomized snapshot/revert action sequences against a reference model, EIP-1559 gas pricing invariants, intrinsic gas monotonicity, total hex parsing, and ML-DSA-44 1-bit tamper rejection:
+High-iteration `@effect/vitest` property and state-machine fuzzing (`src/testing/fuzz.test.vibe` and `src/services/properties.test.vibe`) exercises randomized snapshot/revert action sequences against a reference model, EIP-1559 gas pricing invariants, intrinsic gas monotonicity, total hex parsing, and ML-DSA-44 1-bit tamper rejection:
 
 ```bash
 pnpm run test:fuzz
@@ -153,4 +249,13 @@ pnpm run build && pnpm run bench
 pnpm run bench -- --smoke
 ```
 
-The hermetic `pnpm test` suite exercises the native Zig `@evmts/zevm` binary automatically via its devDependency (`ZEVM_MODULE_PATH` or a sibling `../zevm` checkout overrides it). When a sibling `../voltaire/packages/voltaire-effect` checkout (or `VOLTAIRE_EFFECT_PATH`) is present, `pnpm test` and `pnpm exec smthrs run //:test-native` also run live `voltaire-effect` v2 cross-repo interop tests.
+### Contributor CI & Native Interop
+
+The hermetic `pnpm test` suite exercises the native Zig `@evmts/zevm` binary automatically via its devDependency (`ZEVM_MODULE_PATH` or a sibling `../zevm` checkout overrides it). When a sibling `../voltaire/packages/voltaire-effect` checkout (or `VOLTAIRE_EFFECT_PATH`) is present, `pnpm test` also runs live `voltaire-effect` v2 cross-repo interop tests.
+
+For repository maintenance and cached incremental CI (not required at runtime by consumers), this repo uses **[Smithers](https://smithers.sh)** (`PACKAGE.ts` + `.smithers/WORKSPACE.ts`):
+
+```bash
+pnpm exec smthrs ci '//...'
+pnpm exec smthrs run //:test-native
+```

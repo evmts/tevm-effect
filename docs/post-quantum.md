@@ -1,6 +1,6 @@
 # Post-Quantum Cryptography & EIP-8141 in `@tevm/effect`
 
-`@tevm/effect/voltaire` exposes post-quantum cryptography and Hegotá (`EIP-8141`) Frame Transactions as first-class Effect services and `Signer` Layers (using `@noble/post-quantum` for NIST FIPS-204/203 and `@tevm/voltaire` for Keccak-256 `LeanSphincs` V2 and RLP encoding):
+`@tevm/effect/voltaire` exposes post-quantum cryptography and Hegotá (`EIP-8141`) Frame Transactions as Effect services and `Signer` Layers (using `@noble/post-quantum` for NIST FIPS-204/203 and `@tevm/voltaire` for Keccak-256 `LeanSphincs` V2 and RLP encoding). See [`README.md`](../README.md) for installation and full Tevm stack context.
 
 ## Services & Layers
 
@@ -8,10 +8,10 @@
   - FIPS-204 `ML-DSA` (`"44"`, `"65"`, `"87"`): `mlDsaKeygen`, `mlDsaSign`, `mlDsaVerify`, `mlDsaDeriveAddress` (optional domain-separation `context` supported).
   - FIPS-203 `ML-KEM` (`"512"`, `"768"`, `"1024"`): `mlKemKeygen`, `mlKemEncapsulate`, `mlKemDecapsulate`.
   - Keccak-256 `LeanSphincs` V2 128-bit (`"128f"`, `"128s"`): `leanSphincsKeygen`, `leanSphincsSign`, `leanSphincsVerify`, `leanSphincsDeriveAddress`.
-  - `buildFrameTransaction`: builds EIP-8141 Type `0x06` Frame Transactions with EIP-8250 keyed nonces (`nonceKey << 64n | nonce`), verify-frame-masked `signingHash`, and EIP-8288 claims.
-  - All operations fail with typed `CodecError` on invalid key/seed/frame inputs.
-- **`SignerMlDsa(level, secretKey)`**: Local FIPS-204 `Signer` Layer deriving a Keccak-256 address from the ML-DSA public key (failing with `InvalidConfigError` on invalid keys), domain-separating `signMessage` via EIP-191, and locally signing Type `0x06` Frame Transactions.
-- **`SignerLeanSphincs(seed, preset)`**: Local Keccak-256 `LeanSphincs` `Signer` Layer (48-byte seed, default preset `"128f"`) with EIP-191 message signing and local EIP-8141 Type `0x06` Frame Transaction signing.
+  - `buildFrameTransaction`: constructs EIP-8141 Type `0x06` Frame Transactions with EIP-8250 keyed nonces (`nonceKey << 64n | nonce`), verify-frame-masked `signingHash`, and EIP-8288 claims.
+  - All `PostQuantumCrypto` methods fail with typed `CodecError` on invalid keys, seeds, or frame inputs.
+- **`SignerMlDsa(level, secretKey)`**: Local FIPS-204 `Signer` Layer deriving a Keccak-256 address from the ML-DSA public key (failing with `InvalidConfigError` at layer construction on invalid keys), domain-separating `signMessage` via EIP-191, and locally signing Type `0x06` Frame Transactions (`signMessage`, `signTransaction`, and `sendTransaction` fail with `TransportError` on signing or RPC errors).
+- **`SignerLeanSphincs(seed, preset)`**: Local Keccak-256 `LeanSphincs` `Signer` Layer (48-byte seed, default preset `"128f"`; fails with `InvalidConfigError` on invalid seeds) with EIP-191 message signing and local EIP-8141 Type `0x06` Frame Transaction signing (`TransportError` on signing or RPC errors).
 
 ## Example
 
@@ -55,5 +55,10 @@ const program = Effect.gen(function* () {
   }).pipe(Effect.provide(sphincsSigner))
 
   return { valid, signedFrameTx, sphincsSig }
-}).pipe(Effect.provide(PostQuantumCryptoLive))
+}).pipe(
+  Effect.catchTag("CodecError", (err) =>
+    Effect.logError(`Post-quantum codec error (${err.operation}): ${err.message}`),
+  ),
+  Effect.provide(PostQuantumCryptoLive),
+)
 ```

@@ -95,12 +95,12 @@ export const home = S.Factory.Home({
     {
       type: "text",
       title: "tevm-effect factory",
-      text: "Effect-native, aggressively dependency-injected TEVM powered by ZEVM and Voltaire, written in VibeLang for Effect 4. Incremental build, typecheck, lint, format, and vitest targets replay from the Smithers cache; reviews enforce Layer DI, scoped EVM mutations, and JSON-RPC parity."
+      text: "Effect-native, dependency-injected Ethereum execution node (@tevm/effect v2) powered by ZEVM (including flat_lsm full-client storage) and Voltaire, written in VibeLang for Effect 4. Incremental build, typecheck, lint, format, Lean 4 formal proofs, and vitest targets replay from the Smithers cache."
     },
     {
       type: "prompt",
       title: "Ask about tevm-effect",
-      placeholder: "Describe a Layer, JSON-RPC, stream, or Voltaire issue or change…"
+      placeholder: "Describe a Layer, JSON-RPC, stream, replay, or Voltaire issue or change…"
     },
     {
       type: "flows",
@@ -111,8 +111,10 @@ export const home = S.Factory.Home({
       links: [
         { label: "Repository", url: "https://github.com/evmts/tevm-effect" },
         { label: "CI", url: "https://github.com/evmts/tevm-effect/actions/workflows/ci.yml" },
-        { label: "ZEVM", url: "https://github.com/evmts/zevm" },
-        { label: "Voltaire", url: "https://github.com/evmts/voltaire" }
+        { label: "Tevm", url: "https://tevm.sh" },
+        { label: "ZEVM", url: "https://zevm.sh" },
+        { label: "Voltaire", url: "https://voltaire.tevm.sh" },
+        { label: "Guillotine", url: "https://guillotine.tevm.sh" }
       ]
     }
   ]
