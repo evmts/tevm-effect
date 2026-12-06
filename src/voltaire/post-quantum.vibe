@@ -1,5 +1,7 @@
 // Post-Quantum Cryptography & EIP-8141 Frame Transaction Effect Services and Signer Layers.
 
+import type { CryptoService } from "@tevm/voltaire/CryptoService"
+import { Crypto, unwrapCryptoResult } from "./crypto.ts"
 import { CodecError, InvalidConfigError, TransportError } from "../errors.vibe"
 import { Signer } from "../services/signer.vibe"
 import { Transport } from "../services/transport.vibe"
@@ -17,19 +19,6 @@ import {
   type MlKemEncapsulation,
   type MlKemLevel,
   pqBuildFrameTransaction,
-  pqEip191MessageHash,
-  pqLeanSphincsDeriveAddress,
-  pqLeanSphincsKeygen,
-  pqLeanSphincsSign,
-  pqLeanSphincsVerify,
-  pqMlDsaDeriveAddress,
-  pqMlDsaGetPublicKey,
-  pqMlDsaKeygen,
-  pqMlDsaSign,
-  pqMlDsaVerify,
-  pqMlKemDecapsulate,
-  pqMlKemEncapsulate,
-  pqMlKemKeygen,
   pqParseQuantity,
   pqSignFrameTransactionRequest,
   type PqKeypair,
@@ -102,16 +91,16 @@ function toCodecError(operation: string, cause: unknown): CodecError {
 
 export const PostQuantumCryptoLive = Layer.succeed(PostQuantumCrypto, {
   effect mlDsaKeygen(level: MlDsaLevel, seed?: Uint8Array) {
-    return try Effect.try({
-      try: () => pqMlDsaKeygen(level, seed),
-      catch: (cause) => toCodecError("pq.mlDsaKeygen", cause),
-    })
+    const crypto = try Crypto
+    const result = crypto.mlDsaKeygen(level, seed)
+    if (!result.ok) throw new CodecError({ operation: "pq.mlDsaKeygen", message: result.error.message, cause: result.error })
+    return result.value
   },
   effect mlDsaSign(level: MlDsaLevel, message: Uint8Array, secretKey: Uint8Array, context?: Uint8Array) {
-    return try Effect.try({
-      try: () => pqMlDsaSign(level, message, secretKey, context),
-      catch: (cause) => toCodecError("pq.mlDsaSign", cause),
-    })
+    const crypto = try Crypto
+    const result = crypto.mlDsaSign(level, message, secretKey, context)
+    if (!result.ok) throw new CodecError({ operation: "pq.mlDsaSign", message: result.error.message, cause: result.error })
+    return result.value
   },
   effect mlDsaVerify(
     level: MlDsaLevel,
@@ -120,46 +109,46 @@ export const PostQuantumCryptoLive = Layer.succeed(PostQuantumCrypto, {
     publicKey: Uint8Array,
     context?: Uint8Array,
   ) {
-    return try Effect.try({
-      try: () => pqMlDsaVerify(level, signature, message, publicKey, context),
-      catch: (cause) => toCodecError("pq.mlDsaVerify", cause),
-    })
+    const crypto = try Crypto
+    const result = crypto.mlDsaVerify(level, signature, message, publicKey, context)
+    if (!result.ok) throw new CodecError({ operation: "pq.mlDsaVerify", message: result.error.message, cause: result.error })
+    return result.value
   },
   effect mlDsaDeriveAddress(level: MlDsaLevel, publicKey: Uint8Array) {
-    return try Effect.try({
-      try: () => pqMlDsaDeriveAddress(level, publicKey),
-      catch: (cause) => toCodecError("pq.mlDsaDeriveAddress", cause),
-    })
+    const crypto = try Crypto
+    const result = crypto.mlDsaDeriveAddress(level, publicKey)
+    if (!result.ok) throw new CodecError({ operation: "pq.mlDsaDeriveAddress", message: result.error.message, cause: result.error })
+    return result.value
   },
   effect mlKemKeygen(level: MlKemLevel, seed?: Uint8Array) {
-    return try Effect.try({
-      try: () => pqMlKemKeygen(level, seed),
-      catch: (cause) => toCodecError("pq.mlKemKeygen", cause),
-    })
+    const crypto = try Crypto
+    const result = crypto.mlKemKeygen(level, seed)
+    if (!result.ok) throw new CodecError({ operation: "pq.mlKemKeygen", message: result.error.message, cause: result.error })
+    return result.value
   },
   effect mlKemEncapsulate(level: MlKemLevel, publicKey: Uint8Array, seed?: Uint8Array) {
-    return try Effect.try({
-      try: () => pqMlKemEncapsulate(level, publicKey, seed),
-      catch: (cause) => toCodecError("pq.mlKemEncapsulate", cause),
-    })
+    const crypto = try Crypto
+    const result = crypto.mlKemEncapsulate(level, publicKey, seed)
+    if (!result.ok) throw new CodecError({ operation: "pq.mlKemEncapsulate", message: result.error.message, cause: result.error })
+    return result.value
   },
   effect mlKemDecapsulate(level: MlKemLevel, cipherText: Uint8Array, secretKey: Uint8Array) {
-    return try Effect.try({
-      try: () => pqMlKemDecapsulate(level, cipherText, secretKey),
-      catch: (cause) => toCodecError("pq.mlKemDecapsulate", cause),
-    })
+    const crypto = try Crypto
+    const result = crypto.mlKemDecapsulate(level, cipherText, secretKey)
+    if (!result.ok) throw new CodecError({ operation: "pq.mlKemDecapsulate", message: result.error.message, cause: result.error })
+    return result.value
   },
   effect leanSphincsKeygen(seed: Uint8Array, preset: LeanSphincsPreset = "128f") {
-    return try Effect.try({
-      try: () => pqLeanSphincsKeygen(seed, preset),
-      catch: (cause) => toCodecError("pq.leanSphincsKeygen", cause),
-    })
+    const crypto = try Crypto
+    const result = crypto.leanSphincsKeygen(seed, preset)
+    if (!result.ok) throw new CodecError({ operation: "pq.leanSphincsKeygen", message: result.error.message, cause: result.error })
+    return result.value
   },
   effect leanSphincsSign(message: Uint8Array, secretKey: Uint8Array, preset: LeanSphincsPreset = "128f") {
-    return try Effect.try({
-      try: () => pqLeanSphincsSign(message, secretKey, preset),
-      catch: (cause) => toCodecError("pq.leanSphincsSign", cause),
-    })
+    const crypto = try Crypto
+    const result = crypto.leanSphincsSign(message, secretKey, preset)
+    if (!result.ok) throw new CodecError({ operation: "pq.leanSphincsSign", message: result.error.message, cause: result.error })
+    return result.value
   },
   effect leanSphincsVerify(
     signature: Uint8Array,
@@ -167,26 +156,28 @@ export const PostQuantumCryptoLive = Layer.succeed(PostQuantumCrypto, {
     publicKey: Uint8Array,
     preset: LeanSphincsPreset = "128f",
   ) {
-    return try Effect.try({
-      try: () => pqLeanSphincsVerify(signature, message, publicKey, preset),
-      catch: (cause) => toCodecError("pq.leanSphincsVerify", cause),
-    })
+    const crypto = try Crypto
+    const result = crypto.leanSphincsVerify(signature, message, publicKey, preset)
+    if (!result.ok) throw new CodecError({ operation: "pq.leanSphincsVerify", message: result.error.message, cause: result.error })
+    return result.value
   },
   effect leanSphincsDeriveAddress(publicKey: Uint8Array) {
-    return try Effect.try({
-      try: () => pqLeanSphincsDeriveAddress(publicKey),
-      catch: (cause) => toCodecError("pq.leanSphincsDeriveAddress", cause),
-    })
+    const crypto = try Crypto
+    const result = crypto.leanSphincsDeriveAddress(publicKey)
+    if (!result.ok) throw new CodecError({ operation: "pq.leanSphincsDeriveAddress", message: result.error.message, cause: result.error })
+    return result.value
   },
   effect buildFrameTransaction(input: FrameTransactionInput) {
+    const crypto = try Crypto
     return try Effect.try({
-      try: () => pqBuildFrameTransaction(input),
+      try: () => pqBuildFrameTransaction(crypto, input),
       catch: (cause) => toCodecError("pq.buildFrameTransaction", cause),
     })
   },
 })
 
 effect function signLocalPqFrameTx(
+  crypto: CryptoService,
   transport: Transport.Shape,
   address: Address,
   transportName: string,
@@ -208,6 +199,7 @@ effect function signLocalPqFrameTx(
       const target = (tx.to ?? address) as Address
       const calldata = tx.data ? hexToBytes(tx.data) : tx.input ? hexToBytes(tx.input) : new Uint8Array(0)
       return pqSignFrameTransactionRequest(
+        crypto,
         address,
         target,
         chainId,
@@ -235,11 +227,12 @@ export function SignerMlDsa(level: MlDsaLevel, secretKey: Uint8Array) {
   return Layer.effect(
     Signer,
     effect {
+      const crypto = try Crypto
       const transport = try Transport
       const address = try Effect.try({
         try: () => {
-          const pk = pqMlDsaGetPublicKey(level, secretKey)
-          return pqMlDsaDeriveAddress(level, pk)
+          const pk = unwrapCryptoResult(crypto.mlDsaGetPublicKey(level, secretKey))
+          return unwrapCryptoResult(crypto.mlDsaDeriveAddress(level, pk))
         },
         catch: (cause) =>
           new InvalidConfigError({
@@ -251,18 +244,19 @@ export function SignerMlDsa(level: MlDsaLevel, secretKey: Uint8Array) {
       const transportName = `mldsa-${level}-signer`
       const signTx = (tx: TransactionRequest) =>
         signLocalPqFrameTx(
+          crypto,
           transport,
           address,
           transportName,
           "ML-DSA FrameTransaction signing failed",
           tx,
-          (digest) => pqMlDsaSign(level, digest, secretKey),
+          (digest) => unwrapCryptoResult(crypto.mlDsaSign(level, digest, secretKey)),
         )
       return {
         address,
         effect signMessage(data: Hex) {
           return try Effect.try({
-            try: () => bytesToHex(pqMlDsaSign(level, pqEip191MessageHash(hexToBytes(data)), secretKey)),
+            try: () => bytesToHex(unwrapCryptoResult(crypto.mlDsaSign(level, unwrapCryptoResult(crypto.personalMessageHash(hexToBytes(data))), secretKey))),
             catch: (cause) =>
               new TransportError({
                 transport: transportName,
@@ -289,9 +283,10 @@ export function SignerLeanSphincs(seed: Uint8Array, preset: LeanSphincsPreset = 
   return Layer.effect(
     Signer,
     effect {
+      const crypto = try Crypto
       const transport = try Transport
       const keypair = try Effect.try({
-        try: () => pqLeanSphincsKeygen(seed, preset),
+        try: () => unwrapCryptoResult(crypto.leanSphincsKeygen(seed, preset)),
         catch: (cause) =>
           new InvalidConfigError({
             field: "seed",
@@ -300,7 +295,7 @@ export function SignerLeanSphincs(seed: Uint8Array, preset: LeanSphincsPreset = 
           }),
       })
       const address = try Effect.try({
-        try: () => pqLeanSphincsDeriveAddress(keypair.publicKey),
+        try: () => unwrapCryptoResult(crypto.leanSphincsDeriveAddress(keypair.publicKey)),
         catch: (cause) =>
           new InvalidConfigError({
             field: "seed",
@@ -311,18 +306,19 @@ export function SignerLeanSphincs(seed: Uint8Array, preset: LeanSphincsPreset = 
       const transportName = `lean-sphincs-${preset}-signer`
       const signTx = (tx: TransactionRequest) =>
         signLocalPqFrameTx(
+          crypto,
           transport,
           address,
           transportName,
           "LeanSphincs FrameTransaction signing failed",
           tx,
-          (digest) => pqLeanSphincsSign(digest, keypair.secretKey, preset),
+          (digest) => unwrapCryptoResult(crypto.leanSphincsSign(digest, keypair.secretKey, preset)),
         )
       return {
         address,
         effect signMessage(data: Hex) {
           return try Effect.try({
-            try: () => bytesToHex(pqLeanSphincsSign(pqEip191MessageHash(hexToBytes(data)), keypair.secretKey, preset)),
+            try: () => bytesToHex(unwrapCryptoResult(crypto.leanSphincsSign(unwrapCryptoResult(crypto.personalMessageHash(hexToBytes(data))), keypair.secretKey, preset))),
             catch: (cause) =>
               new TransportError({
                 transport: transportName,

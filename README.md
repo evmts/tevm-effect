@@ -57,7 +57,9 @@ Core `@tevm/effect`, `@tevm/effect/platform/wasm`, and `@tevm/effect/replay` hav
 - **`forkSimulate` & `forkTraceTransaction`** (`@tevm/effect/replay`) — async, Workers-safe fork simulation and `callTracer` transaction replay with lazy RPC state hydration, OP Stack `0x7e` deposit transaction support, and bundled `@tevm/effect/zevm-call.wasm` engine (`wasmCallEngine(WasmSource.Module | WasmSource.Bytes | WasmSource.Url)`).
 - **OP Stack & Base Fork Schedules** (`@tevm/effect/replay`) — `BASE_MAINNET_REPLAY`, `BASE_SEPOLIA_REPLAY`, `ETH_MAINNET_REPLAY`, `chainConfigForId`, `replayRulesAt`, `isB20Address`, `isGuardedPrecompile`, `effectiveGasPrice`, `intrinsicGas`, `buildCallFrameTree`, and `decodeErrorStringRevert`.
 
-## Voltaire & `voltaire-effect` v2 Integration (`@tevm/effect/voltaire`)
+## Voltaire integration (`@tevm/effect/voltaire`)
+
+Signing, hashing and post-quantum operations use the `Crypto` service from this entry point. It defaults to the implementation in `@tevm/voltaire/CryptoService` (Voltaire 0.7 or later). Supply another backend with `Layer.succeed(Crypto, backend)`. Use `fromCryptoResult` to preserve a Voltaire operation’s error type in the Effect error channel. The transport adapters below also support clients built with `voltaire-effect`.
 
 - `VoltaireAbiCodecLive` — drop-in `AbiCodec` Layer powered by `@tevm/voltaire/Abi` + `Keccak256`.
 - `toVoltaireTransport()` — matches `voltaire-effect` v2's `Transport` contract (`request` + `requestBatch`).

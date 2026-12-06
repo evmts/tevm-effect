@@ -1,15 +1,7 @@
-// Direct @tevm/voltaire adapter helpers for ABI encoding/decoding, Keccak-256,
-// Solidity revert decoding, and local Secp256k1 signing.
-// Isolated in a .ts boundary module so VibeLang files track every potential throw
-// cleanly through Effect.try.
-
 import * as VoltaireAbi from "@tevm/voltaire/Abi"
-import { Address as VoltaireAddress } from "@tevm/voltaire/Address"
 import * as VoltaireHash from "@tevm/voltaire/Hash"
 import * as VoltaireHex from "@tevm/voltaire/Hex"
-import * as VoltaireKeccak from "@tevm/voltaire/Keccak256"
-import * as VoltaireSecp256k1 from "@tevm/voltaire/Secp256k1"
-import type { Abi, Address, Hash32, Hex, LogObject } from "../types.vibe"
+import type { Abi, Hex, LogObject } from "../types.vibe"
 
 interface AbiItemLike {
   readonly type: string
@@ -90,11 +82,6 @@ export function voltaireDecodeEventLog(
   throw new Error(`No matching event found in ABI for topic0 ${topic0}`)
 }
 
-export function voltaireKeccak256(data: Hex): Hash32 {
-  const hash = VoltaireKeccak.hashHex(data)
-  return VoltaireHash.toHex(hash as never) as Hash32
-}
-
 export function voltaireDecodeParameters(
   types: readonly { readonly type: string }[],
   data: Hex,
@@ -118,26 +105,4 @@ export function voltaireDecodeCustomError(
     return { name: item.name, signature, args }
   }
   return undefined
-}
-
-export function voltaireAddressFromPrivateKey(privateKeyHex: Hex): Address {
-  const keyBytes = VoltaireHex.toBytes(privateKeyHex as never)
-  const addr = VoltaireAddress.fromPrivateKey(keyBytes)
-  return VoltaireAddress.toHex(addr) as Address
-}
-
-/** Sign an EIP-191 personal message using @tevm/voltaire Secp256k1 + Keccak256. */
-export function voltaireSignPersonalMessage(privateKeyHex: Hex, messageHex: Hex): Hex {
-  const msgBytes = VoltaireHex.toBytes(messageHex as never)
-  const prefix = new TextEncoder().encode(`\x19Ethereum Signed Message:\n${msgBytes.length}`)
-  const payload = new Uint8Array(prefix.length + msgBytes.length)
-  payload.set(prefix, 0)
-  payload.set(msgBytes, prefix.length)
-  const digest = VoltaireKeccak.hash(payload)
-  const keyBytes = VoltaireHex.toBytes(privateKeyHex as never)
-  const sig = VoltaireSecp256k1.sign(digest as never, keyBytes as never)
-  const rHex = VoltaireHex.fromBytes(sig.r as Uint8Array).slice(2).padStart(64, "0")
-  const sHex = VoltaireHex.fromBytes(sig.s as Uint8Array).slice(2).padStart(64, "0")
-  const vByte = (sig.v >= 27 ? sig.v : sig.v + 27).toString(16).padStart(2, "0")
-  return `0x${rHex}${sHex}${vByte}` as Hex
 }

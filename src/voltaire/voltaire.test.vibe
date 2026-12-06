@@ -10,6 +10,7 @@ import {
 } from "../index.vibe"
 import { ZevmBackendMemory } from "../testing/index.vibe"
 import {
+  Crypto,
   decodeRevertReason,
   formatRevertReason,
   SignerLocalVoltaire,
@@ -63,6 +64,20 @@ const ERC20_ABI = [
 ] as const
 
 describe("@tevm/voltaire & voltaire-effect v2 integration", () => {
+  it.effect("uses the injected crypto service for ABI hashing", effect () => {
+    const standard = try Crypto
+    const digest = "0x1111111111111111111111111111111111111111111111111111111111111111"
+    const override = Layer.succeed(Crypto, {
+      ...standard,
+      keccak256Hex: () => ({ ok: true as const, value: digest }),
+    })
+    provide override, VoltaireAbiCodecLive {
+      const codec = try AbiCodec
+      const hash = try codec.keccak256("0x")
+      try Effect.try(() => assert.strictEqual(hash, digest))
+    }
+  })
+
   it.effect("encodes & decodes dynamic Solidity ABI types, events, and Keccak-256 locally", effect () => {
     provide VoltaireAbiCodecLive {
       const codec = try AbiCodec

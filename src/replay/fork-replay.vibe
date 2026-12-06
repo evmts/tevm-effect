@@ -2,7 +2,7 @@
 // Powered by stateless call-level ZEVM WASM (MISSING-state lazy hydration) + @tevm/voltaire Keccak256.
 // Zero node:* imports: runs in Cloudflare Workers, Browsers, and Node.js.
 
-import { voltaireKeccak256 } from "../voltaire/native-voltaire.ts"
+import { Crypto } from "../voltaire/crypto.ts"
 import { buildCallFrameTree, type CallFrame, decodeErrorStringRevert } from "./call-frames.vibe"
 import { chainConfigForId, effectiveGasPrice, intrinsicGas, isGuardedPrecompile, replayRulesAt } from "./op-stack.vibe"
 import {
@@ -566,12 +566,13 @@ effect function fetchAccountIntoOverlay(
   const balance = parseRpcQuantity(balRaw, 0n)
   const nonce = parseRpcQuantity(nonceRaw, 0n)
   const code = typeof codeRaw === "string" && codeRaw.startsWith("0x") ? codeRaw.toLowerCase() : "0x"
-  const codeHash = code === "0x"
-    ? EMPTY_CODE_HASH
-    : (try Effect.try({
-      try: () => voltaireKeccak256(code as `0x${string}`),
-      catch: (cause) => new StateForkError({ message: `keccak256 failed for ${addr}`, cause }),
-    })).toLowerCase()
+  const crypto = try Crypto
+  let codeHash = EMPTY_CODE_HASH
+  if (code !== "0x") {
+    const hash = crypto.keccak256Hex(code as `0x${string}`)
+    if (!hash.ok) throw new StateForkError({ message: `keccak256 failed for ${addr}`, cause: hash.error })
+    codeHash = hash.value.toLowerCase()
+  }
   overlay.accounts.set(addr, {
     address: addr,
     nonce,
