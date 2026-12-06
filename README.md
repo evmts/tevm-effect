@@ -156,3 +156,7 @@ pnpm run bench -- --smoke
 ```
 
 The hermetic `pnpm test` suite exercises the native Zig `@evmts/zevm` binary automatically via its devDependency (`ZEVM_MODULE_PATH` or a sibling `../zevm` checkout overrides it). When a sibling `../voltaire/packages/voltaire-effect` checkout (or `VOLTAIRE_EFFECT_PATH`) is present, `pnpm test` and `pnpm exec smthrs run //:test-native` also run live `voltaire-effect` v2 cross-repo interop tests.
+
+## npm releases
+
+Run the **Release** workflow on `main` after updating the package version and lockfile. The workflow runs CI, packs the tested build and publishes the archive with provenance. Configure the npm trusted publisher on `@tevm/effect` for `evmts/tevm-effect`, workflow `release.yml`, with direct publishing enabled and the environment field empty. This repository publishes stable major versions 2 and above. Bundler maintains the 1.x line under the `legacy` tag.

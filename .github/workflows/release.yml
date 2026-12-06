@@ -1,0 +1,43 @@
+name: Release
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: npm-publish
+  cancel-in-progress: false
+
+jobs:
+  verify:
+    if: github.repository == 'evmts/tevm-effect' && github.ref == 'refs/heads/main'
+    uses: ./.github/workflows/ci.yml
+    with:
+      pack-release: true
+
+  publish:
+    needs: verify
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24.22.3'
+      - uses: actions/download-artifact@v4
+        with:
+          name: tevm-effect-release
+      - name: Publish the verified archive with npm trusted publishing
+        shell: bash
+        run: |
+          archives=(tevm-effect-*.tgz)
+          test "${#archives[@]}" -eq 1
+          tar -xOzf "${archives[0]}" package/package.json | node --input-type=module -e '
+            import { readFileSync } from "node:fs"
+            const { name, version } = JSON.parse(readFileSync(0, "utf8"))
+            if (name !== "@tevm/effect" || !/^\d+\.\d+\.\d+$/.test(version) || Number(version.split(".")[0]) < 2) {
+              throw new Error("Expected a stable @tevm/effect release with major version 2 or higher")
+            }'
+          npm publish "./${archives[0]}" --access public --provenance --ignore-scripts
