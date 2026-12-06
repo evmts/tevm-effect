@@ -72,7 +72,7 @@ const lint = S.Shell.Test({
 // the whole package, so the Smithers declarations are inputs too. Unconfined:
 // vibelang format fetches its dprint plugin into the host's dprint cache.
 const declarations = S.Filegroup({
-  srcs: [S.file("PACKAGE.ts"), S.glob(".smithers/*.ts")]
+  srcs: [S.file("PACKAGE.ts"), S.glob(".smithers/*.ts"), S.glob("bench/**/*.ts")]
 })
 const format = S.Shell.Test({
   ...common,

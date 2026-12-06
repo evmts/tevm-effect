@@ -1,0 +1,225 @@
+import { assert, describe, it } from "@effect/vitest"
+import { Schema } from "effect"
+import {
+  AnvilCommon,
+  getBalance,
+  getStorageAt,
+  getTransactionCount,
+  tevmRevert,
+  tevmSetBalance,
+  tevmSetNonce,
+  tevmSetStorageAt,
+  tevmSnapshot,
+  TevmCoreLive,
+  toQuantityHex,
+} from "../index.vibe"
+import { effectiveGasPrice, intrinsicGas } from "../replay/op-stack.vibe"
+import type { Address, Bytes32, QuantityHex } from "../types.vibe"
+import { PostQuantumCrypto, PostQuantumCryptoLive } from "../voltaire/post-quantum.vibe"
+import { ZevmBackendMemory } from "./index.vibe"
+import { parseHexToBigInt, safeBigInt } from "./math.ts"
+
+const MemoryTevm = Layer.provideMerge(
+  TevmCoreLive,
+  Layer.merge(AnvilCommon, ZevmBackendMemory),
+)
+
+const MATH_FUZZ_RUNS = 500
+const STATE_MACHINE_FUZZ_RUNS = 100
+const PQ_FUZZ_RUNS = 16
+
+const SmallGasInt = Schema.Int.check(Schema.isBetween({ minimum: 0, maximum: 500_000_000 }))
+const OpCodeInt = Schema.Int.check(Schema.isBetween({ minimum: 0, maximum: 5 }))
+const ByteInt = Schema.Int.check(Schema.isBetween({ minimum: 0, maximum: 255 }))
+const SmallCount = Schema.Int.check(Schema.isBetween({ minimum: 0, maximum: 16 }))
+
+function slotFromIndex(idx: number): Bytes32 {
+  const hex = idx.toString(16).padStart(64, "0")
+  return `0x${hex}` as Bytes32
+}
+
+interface RefState {
+  balance: bigint
+  nonce: bigint
+  slot0: Bytes32
+}
+
+describe("@tevm/effect property & fuzz invariants", () => {
+  it.effect.prop(
+    "fuzz: ZevmBackendMemory snapshot/revert stack matches reference model across arbitrary action sequences",
+    {
+      ops: Schema.Array(
+        Schema.Struct({
+          kind: OpCodeInt,
+          val: SmallGasInt,
+        }),
+      ),
+    },
+    effect ({ ops }) => {
+      provide MemoryTevm {
+        const addr: Address = "0x000000000000000000000000000000000000f00d"
+        const slot0 = slotFromIndex(0)
+        const zeroSlot = slotFromIndex(0)
+
+        let ref: RefState = { balance: 0n, nonce: 0n, slot0: zeroSlot }
+        const snapStack: { readonly id: QuantityHex; readonly saved: RefState }[] = []
+        const consumedIds: QuantityHex[] = []
+
+        const boundedOps = ops.slice(0, 18)
+        for (const op of boundedOps) {
+          const v = safeBigInt(op.val)
+          if (op.kind === 0) {
+            try tevmSetBalance(addr, v)
+            ref = { ...ref, balance: v }
+          } else if (op.kind === 1) {
+            try tevmSetNonce(addr, v)
+            ref = { ...ref, nonce: v }
+          } else if (op.kind === 2) {
+            const word = slotFromIndex(op.val)
+            try tevmSetStorageAt(addr, slot0, word)
+            ref = { ...ref, slot0: word }
+          } else if (op.kind === 3) {
+            const sid = try tevmSnapshot()
+            snapStack.push({ id: sid, saved: { ...ref } })
+          } else if (op.kind === 4 && snapStack.length > 0) {
+            const pickIdx = op.val % snapStack.length
+            const target = snapStack[pickIdx]
+            if (target !== undefined) {
+              try tevmRevert(target.id)
+              ref = { ...target.saved }
+              const removed = snapStack.splice(pickIdx)
+              for (const r of removed) consumedIds.push(r.id)
+            }
+          } else if (op.kind === 5 && consumedIds.length > 0) {
+            const staleId = consumedIds[op.val % consumedIds.length]
+            if (staleId !== undefined) {
+              const tag = tevmRevert(staleId) catch (e) => e._tag
+              try Effect.try(() => assert.strictEqual(tag, "SnapshotNotFoundError"))
+            }
+          }
+        }
+
+        // Verify live memory backend matches reference model bit-for-bit
+        const actualBal = try getBalance(addr)
+        const actualNonce = try getTransactionCount(addr)
+        const actualSlot = try getStorageAt(addr, slot0)
+        try Effect.try(() => {
+          assert.strictEqual(actualBal, ref.balance)
+          assert.strictEqual(actualNonce, ref.nonce)
+          assert.strictEqual(actualSlot, ref.slot0)
+        })
+
+        // Unknown snapshot ID always fails with SnapshotNotFoundError
+        const unknownTag = tevmRevert(toQuantityHex(999_999n)) catch (e) => e._tag
+        try Effect.try(() => assert.strictEqual(unknownTag, "SnapshotNotFoundError"))
+      }
+    },
+    { arbitrary: { runs: STATE_MACHINE_FUZZ_RUNS } },
+  )
+
+  it.effect.prop(
+    "fuzz: EIP-1559 effectiveGasPrice satisfies upper/lower/tip bounds and Yellow Paper min formula",
+    {
+      baseFee: SmallGasInt,
+      deltaMax: SmallGasInt,
+      maxTip: SmallGasInt,
+      legacyGasPrice: SmallGasInt,
+    },
+    effect ({ baseFee, deltaMax, maxTip, legacyGasPrice }) => {
+      const bf = safeBigInt(baseFee)
+      const maxFee = bf + safeBigInt(deltaMax)
+      const tip = safeBigInt(maxTip)
+      const legacy = safeBigInt(legacyGasPrice)
+
+      const eff = effectiveGasPrice(bf, legacy, maxFee, tip)
+      const expectedMin = maxFee < bf + tip ? maxFee : bf + tip
+      const effLegacy = effectiveGasPrice(bf, legacy, undefined, undefined)
+      const effFallback = effectiveGasPrice(bf, undefined, undefined, undefined)
+
+      try Effect.try(() => {
+        assert.strictEqual(eff >= bf, true)
+        assert.strictEqual(eff <= maxFee, true)
+        assert.strictEqual(eff <= bf + tip, true)
+        assert.strictEqual(eff, expectedMin)
+        assert.strictEqual(effLegacy, legacy)
+        assert.strictEqual(effFallback, bf)
+      })
+    },
+    { arbitrary: { runs: MATH_FUZZ_RUNS } },
+  )
+
+  it.effect.prop(
+    "fuzz: intrinsicGas respects EIP-2028/3860/2930/7702 lower bounds and calldata monotonicity",
+    {
+      bytes: Schema.Array(ByteInt),
+      isCreate: Schema.Boolean,
+      isShanghai: Schema.Boolean,
+      addrs: SmallCount,
+      slots: SmallCount,
+      auths: SmallCount,
+    },
+    effect ({ bytes, isCreate, isShanghai, addrs, slots, auths }) => {
+      const payload = Uint8Array.from(bytes.slice(0, 128))
+      const gas = intrinsicGas(payload, isCreate, isShanghai, addrs, slots, auths)
+      const extended = new Uint8Array(payload.length + 1)
+      extended.set(payload)
+      extended[payload.length] = 0xff
+      const gasExtended = intrinsicGas(extended, isCreate, isShanghai, addrs, slots, auths)
+
+      try Effect.try(() => {
+        assert.strictEqual(gas >= (isCreate ? 53_000n : 21_000n), true)
+        assert.strictEqual(gasExtended >= gas + 16n, true)
+      })
+    },
+    { arbitrary: { runs: MATH_FUZZ_RUNS } },
+  )
+
+  it.effect.prop(
+    "fuzz: parseHexToBigInt is total (never throws) on arbitrary strings and matches fallback",
+    {
+      raw: Schema.String,
+      fallback: SmallGasInt,
+    },
+    effect ({ raw, fallback }) => {
+      const fb = safeBigInt(fallback)
+      const parsed = parseHexToBigInt(raw, fb)
+      try Effect.try(() => {
+        assert.strictEqual(typeof parsed, "bigint")
+        assert.strictEqual(parsed >= 0n, true)
+        if (!/^0x[0-9a-fA-F]+$/.test(raw)) {
+          assert.strictEqual(parsed, fb)
+        }
+      })
+    },
+    { arbitrary: { runs: MATH_FUZZ_RUNS } },
+  )
+
+  it.effect.prop(
+    "fuzz: ML-DSA-44 sign/verify round-trips and rejects 1-bit tampered signatures",
+    {
+      msgBytes: Schema.Array(ByteInt),
+      flipPos: SmallGasInt,
+    },
+    effect ({ msgBytes, flipPos }) => {
+      provide PostQuantumCryptoLive {
+        const pq = try PostQuantumCrypto
+        const seed = new Uint8Array(32).fill(0x5a)
+        const kp = try pq.mlDsaKeygen("44", seed)
+        const msg = Uint8Array.from(msgBytes.slice(0, 64))
+        const sig = try pq.mlDsaSign("44", msg, kp.secretKey)
+        const valid = try pq.mlDsaVerify("44", sig, msg, kp.publicKey)
+
+        const tampered = new Uint8Array(sig)
+        const idx = flipPos % tampered.length
+        tampered[idx] = (tampered[idx] ?? 0) ^ 0x01
+        const validTampered = try pq.mlDsaVerify("44", tampered, msg, kp.publicKey)
+
+        try Effect.try(() => {
+          assert.strictEqual(valid, true)
+          assert.strictEqual(validTampered, false)
+        })
+      }
+    },
+    { arbitrary: { runs: PQ_FUZZ_RUNS } },
+  )
+})

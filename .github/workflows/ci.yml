@@ -22,6 +22,47 @@ jobs:
       - run: pnpm run typecheck
       - run: pnpm run lint
       - run: pnpm test
+      - run: pnpm run test:fuzz
+      - run: pnpm run bench -- --smoke
+      - run: node scripts/check-package-exports.mjs
+
+  formal:
+    name: Formal verification (Lean 4)
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Install elan and Lean toolchain
+        run: |
+          curl -sSf https://raw.githubusercontent.com/leanprover/elan/master/elan-init.sh | sh -s -- -y --default-toolchain none
+          echo "$HOME/.elan/bin" >> "$GITHUB_PATH"
+      - name: Build formal proofs and verify zero sorry/axioms
+        run: |
+          cd formal
+          lake build
+          ! grep -En '^[[:space:]]*axiom[[:space:]]' TevmEffectFormal.lean
+          axioms=$(lake env lean --stdin <<'EOF'
+          import TevmEffectFormal
+          #print axioms TevmEffectFormal.snapshot_revert_exact_roundtrip
+          #print axioms TevmEffectFormal.revert_invalidates_self_and_newer
+          #print axioms TevmEffectFormal.nested_snapshot_stack_discipline
+          #print axioms TevmEffectFormal.revert_unknown_is_noop
+          #print axioms TevmEffectFormal.withSnapshot_restores_state
+          #print axioms TevmEffectFormal.effectiveGasPrice_le_maxFeePerGas
+          #print axioms TevmEffectFormal.effectiveGasPrice_ge_baseFee
+          #print axioms TevmEffectFormal.effectiveGasPrice_le_baseFee_plus_tip
+          #print axioms TevmEffectFormal.effectiveGasPrice_eq_min
+          #print axioms TevmEffectFormal.effectiveGasPrice_monotone
+          #print axioms TevmEffectFormal.intrinsicGas_ge_21000
+          #print axioms TevmEffectFormal.intrinsicGas_create_ge_53000
+          EOF
+          )
+          printf '%s\n' "$axioms"
+          ! printf '%s\n' "$axioms" | grep -q 'sorryAx'
 
   # Dogfoods Smithers: every target in PACKAGE.ts (build, typecheck, lint,
   # format, test, factory drift) through `smthrs ci '//...'`. Unchanged targets

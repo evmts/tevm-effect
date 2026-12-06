@@ -15,6 +15,9 @@ Follow the [Uphill rules](.agents/uphill/rules.md), which `uphill rules --write`
   - `pnpm run lint`
   - `pnpm run format:check`
   - `pnpm test`
+  - `pnpm run test:fuzz`
+  - `pnpm run bench -- --smoke`
+  - `cd formal && lake build` (Lean 4 formal verification — zero `sorry`, zero custom axioms)
   - `node scripts/check-package-exports.mjs`
 - **Smithers (incremental CI)**: `PACKAGE.ts` mirrors the scripts above as cached targets; `.smithers/WORKSPACE.ts` declares the workspace and remote cache (`https://build.smithers.sh`).
   - `pnpm exec smthrs ci '//...'` runs build, typecheck, lint, format, test (including native `@evmts/zevm@0.1.0`), and factory drift; unchanged targets replay from `.smithers/cache`.

@@ -8,3 +8,5 @@ coverage/
 .smithers/reports/
 .flows/
 .uphill/
+.lake/
+formal/.lake/

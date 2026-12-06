@@ -1,0 +1,432 @@
+/-
+  TevmEffectFormal: Formal specification and machine-checked proofs for @tevm/effect.
+
+  Verified properties (zero `sorry`, zero custom axioms, `-DwarningAsError=true`):
+  1. `ZevmBackendMemory` snapshot/revert stack discipline (matching native `@evmts/zevm`):
+     - Exact state restoration after arbitrary intervening mutations
+     - Self-invalidation and newer-snapshot invalidation (`sid' ≥ sid`) on revert
+     - Preservation of strictly older snapshots (`sid' < sid`) for nested reverts
+     - Strict monotonicity of assigned snapshot IDs
+     - Unknown snapshot revert is a pure no-op returning `false`
+     - `withSnapshot` restores pre-scope state across all exit outcomes
+  2. EIP-1559 `effectiveGasPrice` bounds (exact model of `src/replay/op-stack.vibe`):
+     - `effectiveGasPrice ≤ maxFeePerGas` (under EIP-1559 validity `baseFee ≤ maxFeePerGas`)
+     - `baseFee ≤ effectiveGasPrice`
+     - `effectiveGasPrice ≤ baseFee + maxPriorityFeePerGas`
+     - Exact equivalence with EIP-1559 spec `min maxFeePerGas (baseFee + maxPriorityFeePerGas)`
+     - Monotonicity in `maxFeePerGas` and `maxPriorityFeePerGas`
+     - Legacy fallback exactness (`gasPrice ?? baseFee`)
+  3. Transaction `intrinsicGas` lower bounds (`≥ 21_000` call, `≥ 53_000` create).
+-/
+
+namespace TevmEffectFormal
+
+/-! ## 1. `ZevmBackendMemory` Snapshot / Revert Stack Discipline -/
+
+/-- Abstract EVM world state captured by `SnapshotRecord` in `src/testing/memory-backend.vibe`. -/
+structure SnapshotEntry (State : Type) where
+  id : Nat
+  state : State
+  deriving DecidableEq, Repr
+
+/-- Machine state of the snapshot subsystem in `ZevmBackendMemory`. -/
+structure SnapshotMachine (State : Type) where
+  current : State
+  nextSnapshotId : Nat
+  snapshots : List (SnapshotEntry State)
+  deriving DecidableEq, Repr
+
+/-- Well-formedness invariant maintained by `ZevmBackendMemory`:
+    every stored snapshot has a positive ID strictly less than `nextSnapshotId`,
+    and snapshot IDs in the table are pairwise unique. -/
+def WellFormed {State : Type} (m : SnapshotMachine State) : Prop :=
+  (∀ e ∈ m.snapshots, e.id < m.nextSnapshotId) ∧
+  (∀ e₁ ∈ m.snapshots, ∀ e₂ ∈ m.snapshots, e₁.id = e₂.id → e₁ = e₂)
+
+/-- Initial snapshot subsystem state (`nextSnapshotId = 1`, empty table). -/
+def SnapshotMachine.init {State : Type} (s0 : State) : SnapshotMachine State :=
+  { current := s0, nextSnapshotId := 1, snapshots := [] }
+
+theorem init_wellFormed {State : Type} (s0 : State) :
+    WellFormed (SnapshotMachine.init s0) := by
+  constructor <;> intro e hmem <;> cases hmem
+
+/-- Lookup snapshot entry by numeric ID. -/
+def lookupSnapshot {State : Type} (snaps : List (SnapshotEntry State)) (sid : Nat) :
+    Option (SnapshotEntry State) :=
+  snaps.find? (fun e => e.id == sid)
+
+/-- Arbitrary EVM state mutation (balances, nonces, code, storage, mined blocks, time, etc.)
+    does not disturb `nextSnapshotId` or previously captured deep-copied snapshots. -/
+def mutateState {State : Type} (m : SnapshotMachine State) (f : State → State) :
+    SnapshotMachine State :=
+  { m with current := f m.current }
+
+theorem mutateState_wellFormed {State : Type} (m : SnapshotMachine State) (f : State → State)
+    (hwf : WellFormed m) :
+    WellFormed (mutateState m f) :=
+  hwf
+
+/-- `zevm_snapshot` / `evm_snapshot`: capture current state under `nextSnapshotId` and increment. -/
+def takeSnapshot {State : Type} (m : SnapshotMachine State) :
+    Nat × SnapshotMachine State :=
+  let sid := m.nextSnapshotId
+  let entry : SnapshotEntry State := { id := sid, state := m.current }
+  (sid, { m with nextSnapshotId := sid + 1, snapshots := entry :: m.snapshots })
+
+/-- `zevm_revert` / `evm_revert`: restore saved state if `sid` exists and invalidate all
+    snapshots with `id ≥ sid` (matching lines 593-618 of `memory-backend.vibe`). -/
+def revertSnapshot {State : Type} (m : SnapshotMachine State) (sid : Nat) :
+    Bool × SnapshotMachine State :=
+  match lookupSnapshot m.snapshots sid with
+  | none => (false, m)
+  | some snap =>
+    let remaining := m.snapshots.filter (fun e => decide (e.id < sid))
+    (true, { m with current := snap.state, snapshots := remaining })
+
+theorem lookupSnapshot_cons_eq {State : Type} (e : SnapshotEntry State)
+    (rest : List (SnapshotEntry State)) :
+    lookupSnapshot (e :: rest) e.id = some e := by
+  simp [lookupSnapshot]
+
+theorem lookupSnapshot_cons_ne {State : Type} (e : SnapshotEntry State)
+    (rest : List (SnapshotEntry State)) (sid : Nat) (hne : e.id ≠ sid) :
+    lookupSnapshot (e :: rest) sid = lookupSnapshot rest sid := by
+  have hbeq : (e.id == sid) = false := beq_false_of_ne hne
+  simp [lookupSnapshot, hbeq]
+
+theorem lookupSnapshot_mem {State : Type} {snaps : List (SnapshotEntry State)} {sid : Nat}
+    {e : SnapshotEntry State} (h : lookupSnapshot snaps sid = some e) :
+    e ∈ snaps ∧ e.id = sid := by
+  induction snaps with
+  | nil => simp [lookupSnapshot] at h
+  | cons head tail ih =>
+    unfold lookupSnapshot at h
+    simp only [List.find?_cons] at h
+    split at h
+    · rename_i heq
+      injection h with hhead
+      subst hhead
+      exact ⟨List.Mem.head tail, by simpa using heq⟩
+    · have ⟨hmem, hid⟩ := ih h
+      exact ⟨List.Mem.tail head hmem, hid⟩
+
+theorem lookupSnapshot_none_of_forall {State : Type} (snaps : List (SnapshotEntry State))
+    (sid : Nat) (h : ∀ e ∈ snaps, e.id ≠ sid) :
+    lookupSnapshot snaps sid = none := by
+  induction snaps with
+  | nil => rfl
+  | cons head tail ih =>
+    have hne : head.id ≠ sid := h head (List.Mem.head tail)
+    rw [lookupSnapshot_cons_ne head tail sid hne]
+    exact ih (fun e hm => h e (List.Mem.tail head hm))
+
+theorem takeSnapshot_wellFormed {State : Type} (m : SnapshotMachine State)
+    (hwf : WellFormed m) :
+    WellFormed (takeSnapshot m).2 := by
+  rcases hwf with ⟨hlt, huniq⟩
+  unfold takeSnapshot
+  constructor
+  · intro e hmem
+    dsimp only at hmem ⊢
+    cases hmem with
+    | head => dsimp only; omega
+    | tail _ hm =>
+      have := hlt e hm
+      omega
+  · intro e₁ h₁ e₂ h₂ hid
+    dsimp only at h₁ h₂
+    cases h₁ with
+    | head =>
+      cases h₂ with
+      | head => rfl
+      | tail _ hm₂ =>
+        have := hlt e₂ hm₂
+        dsimp only at hid
+        omega
+    | tail _ hm₁ =>
+      cases h₂ with
+      | head =>
+        have := hlt e₁ hm₁
+        dsimp only at hid
+        omega
+      | tail _ hm₂ =>
+        exact huniq e₁ hm₁ e₂ hm₂ hid
+
+theorem revertSnapshot_wellFormed {State : Type} (m : SnapshotMachine State) (sid : Nat)
+    (hwf : WellFormed m) :
+    WellFormed (revertSnapshot m sid).2 := by
+  rcases hwf with ⟨hlt, huniq⟩
+  unfold revertSnapshot
+  cases h : lookupSnapshot m.snapshots sid with
+  | none => exact ⟨hlt, huniq⟩
+  | some snap =>
+    dsimp only
+    constructor
+    · intro e hmem
+      rw [List.mem_filter] at hmem
+      exact hlt e hmem.1
+    · intro e₁ h₁ e₂ h₂ hid
+      rw [List.mem_filter] at h₁ h₂
+      exact huniq e₁ h₁.1 e₂ h₂.1 hid
+
+/-- Snapshot IDs are strictly monotonic across consecutive calls. -/
+theorem takeSnapshot_id_monotonic {State : Type} (m : SnapshotMachine State) (f : State → State) :
+    let (sid1, m1) := takeSnapshot m
+    let m2 := mutateState m1 f
+    let (sid2, _) := takeSnapshot m2
+    sid1 < sid2 := by
+  simp [takeSnapshot, mutateState]
+
+/-- Theorem 1 (Exact Snapshot/Revert Roundtrip):
+    Taking a snapshot of state `m.current`, applying ANY arbitrary state transition `f`,
+    and reverting that snapshot returns `true` and restores `m.current` identically. -/
+theorem snapshot_revert_exact_roundtrip {State : Type}
+    (m : SnapshotMachine State) (f : State → State) :
+    let (sid, m1) := takeSnapshot m
+    let m2 := mutateState m1 f
+    let (ok, m3) := revertSnapshot m2 sid
+    ok = true ∧ m3.current = m.current := by
+  simp [takeSnapshot, mutateState, revertSnapshot, lookupSnapshot]
+
+/-- Theorem 2 (Self & Newer Snapshot Invalidation):
+    After reverting `sid`, EVERY snapshot with `sid' ≥ sid` (including `sid` itself and
+    any snapshot taken after `sid`) is purged and cannot be reverted again. -/
+theorem revert_invalidates_self_and_newer {State : Type}
+    (m : SnapshotMachine State) (sid sid' : Nat) (hge : sid ≤ sid')
+    (hok : (revertSnapshot m sid).1 = true) :
+    lookupSnapshot (revertSnapshot m sid).2.snapshots sid' = none ∧
+    (revertSnapshot (revertSnapshot m sid).2 sid').1 = false := by
+  unfold revertSnapshot at hok ⊢
+  cases h : lookupSnapshot m.snapshots sid with
+  | none =>
+    rw [h] at hok
+    contradiction
+  | some snap =>
+    dsimp only
+    have hnone : lookupSnapshot (m.snapshots.filter (fun e => decide (e.id < sid))) sid' = none := by
+      apply lookupSnapshot_none_of_forall
+      intro e hmem
+      rw [List.mem_filter] at hmem
+      have hlt : e.id < sid := of_decide_eq_true hmem.2
+      omega
+    exact ⟨hnone, by simp [hnone]⟩
+
+/-- Theorem 3 (Nested Stack Discipline — Older Snapshots Preserved):
+    Given a well-formed machine:
+    1. Take outer snapshot `sid1` at state `s0`.
+    2. Mutate via `f1`, take inner snapshot `sid2` at state `f1 s0`.
+    3. Mutate via `f2`, revert inner `sid2` -> restores `f1 s0`, invalidates `sid2`,
+       and KEEPS outer `sid1` intact.
+    4. Mutate via `f3`, revert outer `sid1` -> succeeds and restores original `s0`! -/
+theorem nested_snapshot_stack_discipline {State : Type}
+    (m : SnapshotMachine State) (hwf : WellFormed m)
+    (f1 f2 f3 : State → State) :
+    let (sid1, m1) := takeSnapshot m
+    let m1' := mutateState m1 f1
+    let (sid2, m2) := takeSnapshot m1'
+    let m2' := mutateState m2 f2
+    let (ok2, m3) := revertSnapshot m2' sid2
+    let m3' := mutateState m3 f3
+    let (ok1, m4) := revertSnapshot m3' sid1
+    ok2 = true ∧
+    m3.current = f1 m.current ∧
+    lookupSnapshot m3.snapshots sid2 = none ∧
+    ok1 = true ∧
+    m4.current = m.current := by
+  dsimp only [takeSnapshot, mutateState, revertSnapshot]
+  have hlookup2 :
+      lookupSnapshot
+        ({ id := m.nextSnapshotId + 1, state := f1 m.current } ::
+         { id := m.nextSnapshotId, state := m.current } :: m.snapshots)
+        (m.nextSnapshotId + 1)
+      = some { id := m.nextSnapshotId + 1, state := f1 m.current } := by
+    simp [lookupSnapshot]
+  rw [hlookup2]
+  dsimp only
+  have hfilt :
+      List.filter (fun e : SnapshotEntry State => decide (e.id < m.nextSnapshotId + 1))
+        ({ id := m.nextSnapshotId + 1, state := f1 m.current } ::
+         { id := m.nextSnapshotId, state := m.current } :: m.snapshots)
+      = { id := m.nextSnapshotId, state := m.current } ::
+        List.filter (fun e : SnapshotEntry State => decide (e.id < m.nextSnapshotId + 1)) m.snapshots := by
+    simp
+  rw [hfilt]
+  have hlookup2_after :
+      lookupSnapshot
+        ({ id := m.nextSnapshotId, state := m.current } ::
+         List.filter (fun e : SnapshotEntry State => decide (e.id < m.nextSnapshotId + 1)) m.snapshots)
+        (m.nextSnapshotId + 1) = none := by
+    apply lookupSnapshot_none_of_forall
+    intro e hmem
+    cases hmem with
+    | head => dsimp only; omega
+    | tail _ hm =>
+      have hm' : e ∈ List.filter (fun e : SnapshotEntry State => decide (e.id < m.nextSnapshotId + 1)) m.snapshots := hm
+      rw [List.mem_filter] at hm'
+      have := hwf.1 e hm'.1
+      omega
+  have hlookup1 :
+      lookupSnapshot
+        ({ id := m.nextSnapshotId, state := m.current } ::
+         List.filter (fun e : SnapshotEntry State => decide (e.id < m.nextSnapshotId + 1)) m.snapshots)
+        m.nextSnapshotId
+      = some { id := m.nextSnapshotId, state := m.current } := by
+    simp [lookupSnapshot]
+  rw [hlookup1]
+  exact ⟨rfl, rfl, hlookup2_after, rfl, rfl⟩
+
+/-- Theorem 4 (Unknown Revert Is a Pure No-Op):
+    Reverting an unknown snapshot ID returns `false` and leaves the entire machine unchanged. -/
+theorem revert_unknown_is_noop {State : Type}
+    (m : SnapshotMachine State) (sid : Nat)
+    (habsent : lookupSnapshot m.snapshots sid = none) :
+    revertSnapshot m sid = (false, m) := by
+  simp [revertSnapshot, habsent]
+
+/-- Outcome of an Effect action executed inside `withSnapshot`. -/
+inductive EffectOutcome (A E : Type) where
+  | succeeded (value : A)
+  | failed (err : E)
+  | interrupted
+  deriving DecidableEq, Repr
+
+/-- Model of `withSnapshot(effect)` (`Effect.acquireRelease` over `zevm_snapshot`/`zevm_revert`). -/
+def runWithSnapshot {State A E : Type}
+    (m : SnapshotMachine State)
+    (body : State → State × EffectOutcome A E) :
+    EffectOutcome A E × SnapshotMachine State :=
+  let (sid, mSnap) := takeSnapshot m
+  let (sAfter, outcome) := body mSnap.current
+  let mAfter := { mSnap with current := sAfter }
+  let (_, mReverted) := revertSnapshot mAfter sid
+  (outcome, mReverted)
+
+/-- Theorem 5 (`withSnapshot` Resource Safety):
+    Regardless of whether the inner Effect succeeds, fails with a typed error, or is interrupted,
+    `withSnapshot` always restores the exact pre-scope EVM state and preserves outcome. -/
+theorem withSnapshot_restores_state {State A E : Type}
+    (m : SnapshotMachine State)
+    (body : State → State × EffectOutcome A E) :
+    (runWithSnapshot m body).2.current = m.current ∧
+    (runWithSnapshot m body).1 = (body m.current).2 := by
+  unfold runWithSnapshot
+  simp [takeSnapshot, revertSnapshot, lookupSnapshot]
+
+/-! ## 2. EIP-1559 `effectiveGasPrice` Bounds (`src/replay/op-stack.vibe`) -/
+
+/-- Exact arithmetic model of `effectiveGasPrice` from `src/replay/op-stack.vibe` (lines 208-221).
+    Uses `Nat` representing non-negative Wei values (`bigint >= 0n`). -/
+def effectiveGasPrice
+    (baseFee : Nat)
+    (gasPrice : Option Nat)
+    (maxFeePerGas : Option Nat)
+    (maxPriorityFeePerGas : Option Nat) : Nat :=
+  match maxFeePerGas with
+  | some maxFee =>
+    let tip := maxPriorityFeePerGas.getD 0
+    let cap := if maxFee ≥ baseFee then maxFee - baseFee else 0
+    let priority := if tip < cap then tip else cap
+    baseFee + priority
+  | none =>
+    gasPrice.getD baseFee
+
+/-- Theorem 6 (EIP-1559 Upper Bound):
+    For any EIP-1559 transaction satisfying EIP-1559 validity (`baseFee ≤ maxFeePerGas`),
+    `effectiveGasPrice ≤ maxFeePerGas`. -/
+theorem effectiveGasPrice_le_maxFeePerGas
+    (baseFee : Nat) (gasPrice : Option Nat)
+    (maxFee : Nat) (maxPriorityFee : Option Nat)
+    (hvalid : baseFee ≤ maxFee) :
+    effectiveGasPrice baseFee gasPrice (some maxFee) maxPriorityFee ≤ maxFee := by
+  unfold effectiveGasPrice
+  dsimp only
+  split <;> split <;> omega
+
+/-- Theorem 7 (EIP-1559 Base-Fee Floor):
+    An EIP-1559 transaction always pays at least `baseFee`. -/
+theorem effectiveGasPrice_ge_baseFee
+    (baseFee : Nat) (gasPrice : Option Nat)
+    (maxFee : Nat) (maxPriorityFee : Option Nat) :
+    baseFee ≤ effectiveGasPrice baseFee gasPrice (some maxFee) maxPriorityFee := by
+  unfold effectiveGasPrice
+  dsimp only
+  omega
+
+/-- Theorem 8 (Priority Tip Cap):
+    `effectiveGasPrice` never exceeds `baseFee + maxPriorityFeePerGas`. -/
+theorem effectiveGasPrice_le_baseFee_plus_tip
+    (baseFee : Nat) (gasPrice : Option Nat)
+    (maxFee maxTip : Nat) :
+    effectiveGasPrice baseFee gasPrice (some maxFee) (some maxTip) ≤ baseFee + maxTip := by
+  unfold effectiveGasPrice
+  dsimp only [Option.getD]
+  split <;> split <;> omega
+
+/-- Theorem 9 (Exact EIP-1559 Yellow Paper Formula Equivalence):
+    Under `baseFee ≤ maxFee`, our `cap`/`priority` computation equals `min maxFee (baseFee + maxTip)`. -/
+theorem effectiveGasPrice_eq_min
+    (baseFee : Nat) (gasPrice : Option Nat)
+    (maxFee maxTip : Nat) (hvalid : baseFee ≤ maxFee) :
+    effectiveGasPrice baseFee gasPrice (some maxFee) (some maxTip) =
+      min maxFee (baseFee + maxTip) := by
+  unfold effectiveGasPrice
+  dsimp only [Option.getD]
+  split <;> split <;> omega
+
+/-- Theorem 10 (Monotonicity in `maxFeePerGas` and `maxPriorityFeePerGas`):
+    Raising `maxFeePerGas` or `maxPriorityFeePerGas` never lowers `effectiveGasPrice`. -/
+theorem effectiveGasPrice_monotone
+    (baseFee : Nat) (gasPrice : Option Nat)
+    (maxFee₁ maxFee₂ maxTip₁ maxTip₂ : Nat)
+    (hfee : maxFee₁ ≤ maxFee₂) (htip : maxTip₁ ≤ maxTip₂) :
+    effectiveGasPrice baseFee gasPrice (some maxFee₁) (some maxTip₁) ≤
+      effectiveGasPrice baseFee gasPrice (some maxFee₂) (some maxTip₂) := by
+  unfold effectiveGasPrice
+  dsimp only [Option.getD]
+  split <;> split <;> split <;> split <;> omega
+
+/-- Theorem 11 (Legacy Fallback Exactness):
+    Without `maxFeePerGas`, `effectiveGasPrice` returns `gasPrice` if set, else `baseFee`. -/
+theorem effectiveGasPrice_legacy_some (baseFee gp : Nat) (maxTip : Option Nat) :
+    effectiveGasPrice baseFee (some gp) none maxTip = gp := by
+  rfl
+
+theorem effectiveGasPrice_legacy_none (baseFee : Nat) (maxTip : Option Nat) :
+    effectiveGasPrice baseFee none none maxTip = baseFee := by
+  rfl
+
+/-! ## 3. Transaction `intrinsicGas` Lower Bounds (`src/replay/op-stack.vibe`) -/
+
+/-- Exact arithmetic model of `intrinsicGas` from `src/replay/op-stack.vibe` (lines 235-258). -/
+def intrinsicGas
+    (input : List UInt8) (isCreate isShanghai : Bool)
+    (accessListAddresses accessListSlots authorizationCount : Nat) : Nat :=
+  let base := if isCreate then 53000 else 21000
+  let zeroBytes := (input.filter (fun b => b == 0)).length
+  let nonZeroBytes := (input.filter (fun b => b != 0)).length
+  let calldataGas := zeroBytes * 4 + nonZeroBytes * 16
+  let initcodeGas :=
+    if isCreate && isShanghai then ((input.length + 31) / 32) * 2 else 0
+  let accessGas := accessListAddresses * 2400 + accessListSlots * 1900
+  let authGas := authorizationCount * 25000
+  base + calldataGas + initcodeGas + accessGas + authGas
+
+/-- Every transaction requires at least 21,000 intrinsic gas. -/
+theorem intrinsicGas_ge_21000
+    (input : List UInt8) (isCreate isShanghai : Bool)
+    (addrs slots auths : Nat) :
+    21000 ≤ intrinsicGas input isCreate isShanghai addrs slots auths := by
+  unfold intrinsicGas
+  cases isCreate <;> simp <;> omega
+
+/-- Every contract creation transaction requires at least 53,000 intrinsic gas. -/
+theorem intrinsicGas_create_ge_53000
+    (input : List UInt8) (isShanghai : Bool)
+    (addrs slots auths : Nat) :
+    53000 ≤ intrinsicGas input true isShanghai addrs slots auths := by
+  unfold intrinsicGas
+  simp
+  omega
+
+end TevmEffectFormal

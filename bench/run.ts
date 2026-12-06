@@ -1,0 +1,273 @@
+import { performance } from "node:perf_hooks"
+import { Effect, Layer } from "effect"
+import {
+  AnvilCommon,
+  ethCall,
+  getBalance,
+  getChainId,
+  tevmRevert,
+  tevmSetBalance,
+  tevmSnapshot,
+  TevmCoreLive,
+} from "../dist/index.js"
+import { effectiveGasPrice } from "../dist/replay/index.js"
+import { DEFAULT_DEV_ACCOUNTS, ZevmBackendMemory } from "../dist/testing/index.js"
+import { PostQuantumCrypto, PostQuantumCryptoLive } from "../dist/voltaire/index.js"
+
+interface BenchResult {
+  readonly name: string
+  readonly unit: "ns/op" | "us/op"
+  readonly samples: number
+  readonly opsPerSample: number
+  readonly totalOps: number
+  readonly p50: number
+  readonly p95: number
+  readonly p99: number
+  readonly opsPerSec: number
+}
+
+const args = new Set(process.argv.slice(2))
+const smoke = args.has("--smoke") || process.env["BENCH_SMOKE"] === "1"
+const jsonOut = args.has("--json")
+
+function percentile(sorted: readonly number[], p: number): number {
+  if (sorted.length === 0) return 0
+  const idx = Math.min(sorted.length - 1, Math.max(0, Math.ceil((p / 100) * sorted.length) - 1))
+  return sorted[idx] ?? 0
+}
+
+function measureSync(
+  name: string,
+  unit: "ns/op" | "us/op",
+  warmupSamples: number,
+  samples: number,
+  opsPerSample: number,
+  fn: () => void,
+): BenchResult {
+  for (let w = 0; w < warmupSamples; w++) {
+    for (let i = 0; i < opsPerSample; i++) fn()
+  }
+  const perOpUs: number[] = []
+  let totalMs = 0
+  for (let s = 0; s < samples; s++) {
+    const start = performance.now()
+    for (let i = 0; i < opsPerSample; i++) fn()
+    const elapsedMs = performance.now() - start
+    totalMs += elapsedMs
+    perOpUs.push((elapsedMs * 1_000) / opsPerSample)
+  }
+  perOpUs.sort((a, b) => a - b)
+  const scale = unit === "ns/op" ? 1_000 : 1
+  const totalOps = samples * opsPerSample
+  return {
+    name,
+    unit,
+    samples,
+    opsPerSample,
+    totalOps,
+    p50: percentile(perOpUs, 50) * scale,
+    p95: percentile(perOpUs, 95) * scale,
+    p99: percentile(perOpUs, 99) * scale,
+    opsPerSec: totalMs > 0 ? (totalOps * 1_000) / totalMs : 0,
+  }
+}
+
+async function measureAsync(
+  name: string,
+  unit: "ns/op" | "us/op",
+  warmupSamples: number,
+  samples: number,
+  opsPerSample: number,
+  fn: () => Promise<void>,
+): Promise<BenchResult> {
+  for (let w = 0; w < warmupSamples; w++) {
+    for (let i = 0; i < opsPerSample; i++) await fn()
+  }
+  const perOpUs: number[] = []
+  let totalMs = 0
+  for (let s = 0; s < samples; s++) {
+    const start = performance.now()
+    for (let i = 0; i < opsPerSample; i++) await fn()
+    const elapsedMs = performance.now() - start
+    totalMs += elapsedMs
+    perOpUs.push((elapsedMs * 1_000) / opsPerSample)
+  }
+  perOpUs.sort((a, b) => a - b)
+  const scale = unit === "ns/op" ? 1_000 : 1
+  const totalOps = samples * opsPerSample
+  return {
+    name,
+    unit,
+    samples,
+    opsPerSample,
+    totalOps,
+    p50: percentile(perOpUs, 50) * scale,
+    p95: percentile(perOpUs, 95) * scale,
+    p99: percentile(perOpUs, 99) * scale,
+    opsPerSec: totalMs > 0 ? (totalOps * 1_000) / totalMs : 0,
+  }
+}
+
+const MemoryTevm = Layer.provideMerge(TevmCoreLive, Layer.merge(AnvilCommon, ZevmBackendMemory))
+
+async function main() {
+  const results: BenchResult[] = []
+  const devAddr = DEFAULT_DEV_ACCOUNTS[0]
+
+  // 1. Memory backend calls (eth_chainId + eth_getBalance + eth_call)
+  await Effect.runPromise(
+    Effect.scoped(
+      Effect.gen(function* () {
+        const ctx = yield* Layer.build(MemoryTevm)
+        const runCall = () =>
+          Effect.runPromise(
+            Effect.gen(function* () {
+              const cid = yield* getChainId()
+              const bal = yield* getBalance(devAddr)
+              const res = yield* ethCall({ to: devAddr, data: "0xdeadbeef" })
+              if (cid !== 31337n || bal <= 0n || res !== "0xdeadbeef") {
+                throw new Error("Unexpected memory backend call result")
+              }
+            }).pipe(Effect.provide(ctx)),
+          )
+
+        results.push(
+          yield* Effect.promise(() =>
+            measureAsync(
+              "memory-backend (3 RPC calls)",
+              "us/op",
+              smoke ? 3 : 8,
+              smoke ? 10 : 30,
+              smoke ? 10 : 40,
+              runCall,
+            ),
+          ),
+        )
+
+        // 2. Snapshot / mutate / revert stack roundtrip
+        const targetAddr = "0x000000000000000000000000000000000000beef" as const
+        let step = 1n
+        const runSnapRevert = () =>
+          Effect.runPromise(
+            Effect.gen(function* () {
+              const sid = yield* tevmSnapshot()
+              yield* tevmSetBalance(targetAddr, step++)
+              yield* tevmRevert(sid)
+            }).pipe(Effect.provide(ctx)),
+          )
+
+        results.push(
+          yield* Effect.promise(() =>
+            measureAsync(
+              "memory snapshot/mutate/revert",
+              "us/op",
+              smoke ? 3 : 8,
+              smoke ? 10 : 30,
+              smoke ? 10 : 40,
+              runSnapRevert,
+            ),
+          ),
+        )
+      }),
+    ),
+  )
+
+  // 3. EIP-1559 effectiveGasPrice calculation throughput
+  const feeTuples: readonly [bigint, bigint, bigint][] = [
+    [15_000_000_000n, 40_000_000_000n, 2_000_000_000n],
+    [30_000_000_000n, 31_000_000_000n, 5_000_000_000n],
+    [100_000_000_000n, 250_000_000_000n, 0n],
+    [1_000_000_000n, 1_000_000_000n, 500_000_000n],
+  ]
+  let feeIdx = 0
+  let feeChecksum = 0n
+  results.push(
+    measureSync(
+      "eip1559 effectiveGasPrice",
+      "ns/op",
+      smoke ? 4 : 12,
+      smoke ? 15 : 50,
+      smoke ? 5_000 : 25_000,
+      () => {
+        const tuple = feeTuples[feeIdx & 3]!
+        feeIdx++
+        feeChecksum ^= effectiveGasPrice(tuple[0], undefined, tuple[1], tuple[2])
+      },
+    ),
+  )
+  if (feeChecksum < 0n) throw new Error("unreachable")
+
+  // 4. Post-quantum ML-DSA-44 sign & verify throughput
+  await Effect.runPromise(
+    Effect.gen(function* () {
+      const pq = yield* PostQuantumCrypto
+      const seed = new Uint8Array(32).fill(0x42)
+      const kp = yield* pq.mlDsaKeygen("44", seed)
+      const msg = new TextEncoder().encode("tevm-effect post-quantum benchmark payload")
+      let lastSig = yield* pq.mlDsaSign("44", msg, kp.secretKey)
+
+      results.push(
+        yield* Effect.promise(() =>
+          measureAsync(
+            "pq ML-DSA-44 sign",
+            "us/op",
+            smoke ? 2 : 5,
+            smoke ? 6 : 20,
+            smoke ? 2 : 5,
+            async () => {
+              lastSig = await Effect.runPromise(
+                pq.mlDsaSign("44", msg, kp.secretKey).pipe(Effect.provide(PostQuantumCryptoLive)),
+              )
+            },
+          ),
+        ),
+      )
+
+      results.push(
+        yield* Effect.promise(() =>
+          measureAsync(
+            "pq ML-DSA-44 verify",
+            "us/op",
+            smoke ? 2 : 5,
+            smoke ? 6 : 20,
+            smoke ? 3 : 10,
+            async () => {
+              const ok = await Effect.runPromise(
+                pq.mlDsaVerify("44", lastSig, msg, kp.publicKey).pipe(Effect.provide(PostQuantumCryptoLive)),
+              )
+              if (!ok) throw new Error("ML-DSA-44 verification failed in benchmark")
+            },
+          ),
+        ),
+      )
+    }).pipe(Effect.provide(PostQuantumCryptoLive)),
+  )
+
+  if (jsonOut) {
+    console.log(JSON.stringify({ smoke, results }, null, 2))
+    return
+  }
+
+  console.log(`@tevm/effect benchmark suite (mode=${smoke ? "smoke" : "full"})`)
+  console.log(
+    "workload".padEnd(34)
+      + "p50".padStart(14)
+      + "p95".padStart(14)
+      + "p99".padStart(14)
+      + "ops/sec".padStart(18)
+      + "total ops".padStart(14),
+  )
+  console.log("-".repeat(108))
+  for (const r of results) {
+    console.log(
+      r.name.padEnd(34)
+        + `${r.p50.toFixed(2)} ${r.unit}`.padStart(14)
+        + `${r.p95.toFixed(2)} ${r.unit}`.padStart(14)
+        + `${r.p99.toFixed(2)} ${r.unit}`.padStart(14)
+        + Math.round(r.opsPerSec).toLocaleString("en-US").padStart(18)
+        + r.totalOps.toLocaleString("en-US").padStart(14),
+    )
+  }
+}
+
+await main()

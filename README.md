@@ -1,5 +1,9 @@
 # tevm-effect (`@tevm/effect`)
 
+[![CI](https://github.com/evmts/tevm-effect/actions/workflows/ci.yml/badge.svg)](https://github.com/evmts/tevm-effect/actions/workflows/ci.yml)
+[![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](./LICENSE)
+[![Formal Verification: Lean 4](https://img.shields.io/badge/Formal-Lean%204%20(0%20sorry)-brightgreen.svg)](./formal/TevmEffectFormal.lean)
+
 An Effect-native, aggressively dependency-injected Ethereum execution & developer node powered by **[ZEVM](https://github.com/evmts/zevm)** and **[Voltaire](https://github.com/evmts/voltaire)** (`@tevm/voltaire`), written in **[VibeLang](https://vibelang.sh)** targeting **Effect 4** (emitting standard ESM JavaScript + `.d.ts` declarations for both VibeLang and Effect 4 TypeScript consumers).
 
 ## Upgrading from the legacy package
@@ -115,8 +119,38 @@ pnpm run typecheck
 pnpm run lint
 pnpm run format:check
 pnpm test
+pnpm run test:fuzz
 node scripts/check-package-exports.mjs
 pnpm exec smthrs ci '//...'
+```
+
+### Formal Verification (Lean 4)
+
+[`formal/TevmEffectFormal.lean`](./formal/TevmEffectFormal.lean) mechanically proves (Lean 4 `v4.32.0`, `-DwarningAsError=true`, zero `sorry`, zero custom axioms):
+
+- `ZevmBackendMemory` snapshot/revert stack discipline (exact state restoration, self- and newer-snapshot invalidation `sid' ≥ sid`, preservation of older nested snapshots, unknown-ID no-op, and `withSnapshot` resource safety across success/failure/interruption).
+- EIP-1559 `effectiveGasPrice` upper bound (`effectiveGasPrice ≤ maxFeePerGas`), base-fee floor, priority-tip cap, exact Yellow Paper `min(maxFeePerGas, baseFee + maxPriorityFeePerGas)` equivalence, and monotonicity.
+- Transaction `intrinsicGas` lower bounds (`≥ 21,000` call, `≥ 53,000` create).
+
+```bash
+cd formal && lake build
+```
+
+### Fuzz Testing
+
+High-iteration `@effect/vitest` property & state-machine fuzzing (`src/testing/fuzz.test.vibe` and `src/services/properties.test.vibe`) exercises randomized snapshot/revert action sequences against a reference model, EIP-1559 gas pricing invariants, intrinsic gas monotonicity, total hex parsing, and ML-DSA-44 1-bit tamper rejection:
+
+```bash
+pnpm run test:fuzz
+```
+
+### Benchmarks
+
+[`bench/run.ts`](./bench/run.ts) measures warmup-stabilized p50/p95/p99 latency and ops/sec across memory backend RPC calls, snapshot/mutate/revert roundtrips, EIP-1559 `effectiveGasPrice` throughput, and post-quantum FIPS-204 ML-DSA-44 sign/verify throughput:
+
+```bash
+pnpm run build && pnpm run bench
+pnpm run bench -- --smoke
 ```
 
 The hermetic `pnpm test` suite exercises the native Zig `@evmts/zevm` binary automatically via its devDependency (`ZEVM_MODULE_PATH` or a sibling `../zevm` checkout overrides it). When a sibling `../voltaire/packages/voltaire-effect` checkout (or `VOLTAIRE_EFFECT_PATH`) is present, `pnpm test` and `pnpm exec smthrs run //:test-native` also run live `voltaire-effect` v2 cross-repo interop tests.
