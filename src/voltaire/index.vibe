@@ -169,7 +169,9 @@ export const VoltaireAbiCodecLive = Layer.succeed(AbiCodec, {
   effect keccak256(data: Hex) {
     const crypto = try Crypto
     const result = crypto.keccak256Hex(data)
-    if (!result.ok) throw new CodecError({ operation: "voltaire.keccak256", message: result.error.message, cause: result.error })
+    if (!result.ok) {
+      throw new CodecError({ operation: "voltaire.keccak256", message: result.error.message, cause: result.error })
+    }
     return result.value
   },
 })
@@ -361,12 +363,21 @@ export function SignerLocalVoltaire(privateKeyHex: Hex) {
       const transport = try Transport
       const crypto = try Crypto
       const derived = crypto.addressFromPrivateKey(privateKeyHex)
-      if (!derived.ok) throw new InvalidConfigError({ field: "privateKeyHex", value: "[redacted]", reason: derived.error.message })
+      if (!derived.ok) {
+        throw new InvalidConfigError({ field: "privateKeyHex", value: "[redacted]", reason: derived.error.message })
+      }
       return {
         address: derived.value,
         effect signMessage(data: Hex) {
           const signed = crypto.signPersonalMessage(privateKeyHex, data)
-          if (!signed.ok) throw new TransportError({ transport: "voltaire-local-signer", method: "eth_sign", message: signed.error.message, cause: signed.error })
+          if (!signed.ok) {
+            throw new TransportError({
+              transport: "voltaire-local-signer",
+              method: "eth_sign",
+              message: signed.error.message,
+              cause: signed.error,
+            })
+          }
           return signed.value
         },
         effect signTransaction(tx: TransactionRequest) {
