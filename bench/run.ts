@@ -20,6 +20,7 @@ interface BenchResult {
   readonly samples: number
   readonly opsPerSample: number
   readonly totalOps: number
+  readonly iqr: number
   readonly p50: number
   readonly p95: number
   readonly p99: number
@@ -65,6 +66,7 @@ function measureSync(
     samples,
     opsPerSample,
     totalOps,
+    iqr: (percentile(perOpUs, 75) - percentile(perOpUs, 25)) * scale,
     p50: percentile(perOpUs, 50) * scale,
     p95: percentile(perOpUs, 95) * scale,
     p99: percentile(perOpUs, 99) * scale,
@@ -101,6 +103,7 @@ async function measureAsync(
     samples,
     opsPerSample,
     totalOps,
+    iqr: (percentile(perOpUs, 75) - percentile(perOpUs, 25)) * scale,
     p50: percentile(perOpUs, 50) * scale,
     p95: percentile(perOpUs, 95) * scale,
     p99: percentile(perOpUs, 99) * scale,
@@ -125,24 +128,42 @@ async function main() {
               const cid = yield* getChainId()
               const bal = yield* getBalance(devAddr)
               const res = yield* ethCall({ to: devAddr, data: "0xdeadbeef" })
-              if (cid !== 31337n || bal <= 0n || res !== "0xdeadbeef") {
+              if (cid !== 31337n || bal !== 10_000n * 10n ** 18n || res !== "0xdeadbeef") {
                 throw new Error("Unexpected memory backend call result")
               }
             }).pipe(Effect.provide(ctx)),
           )
 
-        results.push(
-          yield* Effect.promise(() =>
-            measureAsync(
-              "memory-backend (3 RPC calls)",
-              "us/op",
-              smoke ? 3 : 8,
-              smoke ? 10 : 30,
-              smoke ? 10 : 40,
-              runCall,
-            ),
-          ),
+        // Alternate fresh Layer scopes with the same three calls on a reused scope.
+        const cold = () => Effect.runPromise(
+          Effect.gen(function* () {
+            const cid = yield* getChainId()
+            const bal = yield* getBalance(devAddr)
+            const res = yield* ethCall({ to: devAddr, data: "0xdeadbeef" })
+            if (cid !== 31337n || bal !== 10_000n * 10n ** 18n || res !== "0xdeadbeef") {
+              throw new Error("cold RPC mismatch")
+            }
+          }).pipe(Effect.provide(MemoryTevm)),
         )
+        const pairs = [runCall, cold]
+        const timings: number[][] = [[], []]
+        for (let i = -4; i < (smoke ? 20 : 200); i++) {
+          for (const j of [i & 1, 1 - (i & 1)]) {
+            const start = performance.now()
+            yield* Effect.promise(pairs[j]!)
+            if (i >= 0) timings[j]!.push((performance.now() - start) * 1000)
+          }
+        }
+        for (const [j, times] of timings.entries()) {
+          times.sort((a, b) => a - b)
+          results.push({
+            name: j === 0 ? "3 RPCs (warm)" : "3 RPCs (cold Layer)",
+            unit: "us/op", samples: times.length, opsPerSample: 1, totalOps: times.length,
+            p50: percentile(times, 50), p95: percentile(times, 95), p99: percentile(times, 99),
+            iqr: percentile(times, 75) - percentile(times, 25),
+            opsPerSec: 1e6 * times.length / times.reduce((a, b) => a + b),
+          })
+        }
 
         // 2. Snapshot / mutate / revert stack roundtrip
         const targetAddr = "0x000000000000000000000000000000000000beef" as const
@@ -152,7 +173,10 @@ async function main() {
             Effect.gen(function* () {
               const sid = yield* tevmSnapshot()
               yield* tevmSetBalance(targetAddr, step++)
-              yield* tevmRevert(sid)
+              if ((yield* getBalance(targetAddr)) !== step - 1n) throw new Error("write mismatch")
+              if (!(yield* tevmRevert(sid)) || (yield* getBalance(targetAddr)) !== 0n) {
+                throw new Error("rollback mismatch")
+              }
             }).pipe(Effect.provide(ctx)),
           )
 
@@ -180,7 +204,7 @@ async function main() {
     [1_000_000_000n, 1_000_000_000n, 500_000_000n],
   ]
   let feeIdx = 0
-  let feeChecksum = 0n
+  const prices = [17_000_000_000n, 31_000_000_000n, 100_000_000_000n, 1_000_000_000n]
   results.push(
     measureSync(
       "eip1559 effectiveGasPrice",
@@ -191,11 +215,13 @@ async function main() {
       () => {
         const tuple = feeTuples[feeIdx & 3]!
         feeIdx++
-        feeChecksum ^= effectiveGasPrice(tuple[0], undefined, tuple[1], tuple[2])
+        if (effectiveGasPrice(tuple[0], undefined, tuple[1], tuple[2]) !== prices[(feeIdx - 1) & 3]) {
+          throw new Error("fee mismatch")
+        }
       },
     ),
   )
-  if (feeChecksum < 0n) throw new Error("unreachable")
+
 
   // 4. Post-quantum ML-DSA-44 sign & verify throughput
   await Effect.runPromise(
@@ -251,6 +277,7 @@ async function main() {
   console.log(`@tevm/effect benchmark suite (mode=${smoke ? "smoke" : "full"})`)
   console.log(
     "workload".padEnd(34)
+      + "IQR".padStart(14)
       + "p50".padStart(14)
       + "p95".padStart(14)
       + "p99".padStart(14)
@@ -261,6 +288,7 @@ async function main() {
   for (const r of results) {
     console.log(
       r.name.padEnd(34)
+        + `${r.iqr.toFixed(2)} ${r.unit}`.padStart(14)
         + `${r.p50.toFixed(2)} ${r.unit}`.padStart(14)
         + `${r.p95.toFixed(2)} ${r.unit}`.padStart(14)
         + `${r.p99.toFixed(2)} ${r.unit}`.padStart(14)

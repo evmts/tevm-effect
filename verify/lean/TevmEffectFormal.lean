@@ -1,3 +1,4 @@
+import TevmEffectFormal.Scope
 /-
   TevmEffectFormal: Formal specification and machine-checked proofs for @tevm/effect.
 

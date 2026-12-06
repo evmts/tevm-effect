@@ -1,0 +1,8 @@
+(set-logic QF_LIA)
+(declare-const closed Bool)
+(define-fun calls ((claimed Bool)) Int (ite claimed 0 1))
+(define-fun after ((claimed Bool)) Bool (or claimed (= (calls claimed) 1)))
+(assert (not closed))
+(check-sat)
+(assert (not (= (+ (calls closed) (calls (after closed))) 1)))
+(check-sat)

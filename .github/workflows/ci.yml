@@ -42,7 +42,7 @@ jobs:
           echo "$HOME/.elan/bin" >> "$GITHUB_PATH"
       - name: Build formal proofs and verify zero sorry/axioms
         run: |
-          cd formal
+          cd verify/lean
           lake build
           ! grep -En '^[[:space:]]*axiom[[:space:]]' TevmEffectFormal.lean
           axioms=$(lake env lean --stdin <<'EOF'

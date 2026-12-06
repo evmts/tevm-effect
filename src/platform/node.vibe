@@ -1,3 +1,4 @@
+import { closeOnce } from "./close.ts"
 // Node.js ZevmBackend Layer wrapping the native @evmts/zevm N-API bindings.
 // Every NativeNode and LightClient handle is managed via Effect acquireRelease
 // so native Zig memory is always freed when the enclosing Scope closes.
@@ -112,7 +113,7 @@ export function ZevmBackendNode(options: NodeZevmBackendOptions = {}) {
             }),
             (node) =>
               Effect.sync(() => {
-                node.close()
+                closeOnce(node)
               }),
           )
 
@@ -129,7 +130,7 @@ export function ZevmBackendNode(options: NodeZevmBackendOptions = {}) {
             },
             effect close() {
               try sync(() => {
-                rawNode.close()
+                closeOnce(rawNode)
               })
             },
           }
@@ -148,7 +149,7 @@ export function ZevmBackendNode(options: NodeZevmBackendOptions = {}) {
             }),
             (client) =>
               Effect.sync(() => {
-                client.close()
+                closeOnce(client)
               }),
           )
 
@@ -198,7 +199,7 @@ export function ZevmBackendNode(options: NodeZevmBackendOptions = {}) {
             },
             effect close() {
               try sync(() => {
-                rawLight.close()
+                closeOnce(rawLight)
               })
             },
           }

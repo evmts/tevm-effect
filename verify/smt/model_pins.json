@@ -1,0 +1,10 @@
+{
+  "src/platform/close.ts": "b90f3c27250f7de8438fbc647f48f62a1b11c7717d72494b0894addc776b4138",
+  "src/platform/node.vibe": "f29553703c562f4f95f4f410e373f13a06980cbff3296feecfa9dcbd1562434e",
+  "src/platform/wasm.vibe": "cab99ba9804224da0436bfabbb774ed1baf4f259d05c670acc7699e0ccd53aa7",
+  "src/replay/op-stack.vibe": "491a6941fc2912dce3bc9aa261c742ab1e1705436d493b37cf306989d5cafd23",
+  "src/testing/memory-backend.vibe": "16824ef26a34fd04ae7364011fee5be50639f6e66c367bae51c7c7052113753b",
+  "verify/smt/proofs/close.smt2": "b833921ed0d234ceec66df3aae06b0e0318cf68a60f01a66d623d33ed7417c3a",
+  "verify/smt/proofs/fee.smt2": "8ff227fbf0f5ce10342a475890ed221b97a5c02386eb3806c015c2b1934e48cf",
+  "verify/smt/proofs/revert.smt2": "ed8c822f0e6bbdd460976168cdc16c8986c5e5dd16bc363cf113736830c1a1b6"
+}

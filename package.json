@@ -72,7 +72,7 @@
     "test:watch": "vitest",
     "test:fuzz": "vitest run src/testing/fuzz.test.vibe src/services/properties.test.vibe",
     "bench": "node bench/run.ts",
-    "formal": "cd formal && lake build",
+    "formal": "cd verify/lean && lake build",
     "format": "vibelang format --write",
     "format:check": "vibelang format --check",
     "lint": "vibelang lint -p tsconfig.test.json",

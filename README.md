@@ -2,7 +2,7 @@
 
 [![CI](https://github.com/evmts/tevm-effect/actions/workflows/ci.yml/badge.svg)](https://github.com/evmts/tevm-effect/actions/workflows/ci.yml)
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](./LICENSE)
-[![Formal Verification: Lean 4](https://img.shields.io/badge/Formal-Lean%204%20(0%20sorry)-brightgreen.svg)](./formal/TevmEffectFormal.lean)
+[![Formal Verification: Lean 4](https://img.shields.io/badge/Formal-Lean%204%20(0%20sorry)-brightgreen.svg)](./verify/lean/TevmEffectFormal.lean)
 
 An Effect-native, dependency-injected Ethereum execution and developer node powered by **[ZEVM](https://zevm.sh)** (`@evmts/zevm`) and **[Voltaire](https://voltaire.tevm.sh)** (`@tevm/voltaire`), written in **[VibeLang](https://vibelang.sh)** targeting **Effect 4** and emitting standard ESM JavaScript + `.d.ts` declarations for VibeLang and TypeScript consumers.
 
@@ -222,7 +222,7 @@ node scripts/check-package-exports.mjs
 
 ### Formal Verification (Lean 4)
 
-[`formal/TevmEffectFormal.lean`](./formal/TevmEffectFormal.lean) mechanically proves (Lean 4 `v4.32.0`, `-DwarningAsError=true`, zero `sorry`, zero custom axioms):
+[`verify/lean/TevmEffectFormal.lean`](./verify/lean/TevmEffectFormal.lean) mechanically proves (Lean 4 `v4.35.0`, `-DwarningAsError=true`, zero `sorry`, zero custom axioms):
 
 - `ZevmBackendMemory` snapshot/revert stack discipline (exact state restoration, self- and newer-snapshot invalidation `sid' ≥ sid`, preservation of older nested snapshots, unknown-ID no-op, and `withSnapshot` resource safety across success/failure/interruption).
 - EIP-1559 `effectiveGasPrice` upper bound (`effectiveGasPrice ≤ maxFeePerGas`), base-fee floor, priority-tip cap, exact Yellow Paper `min(maxFeePerGas, baseFee + maxPriorityFeePerGas)` equivalence, and monotonicity.
@@ -259,3 +259,27 @@ For repository maintenance and cached incremental CI (not required at runtime by
 pnpm exec smthrs ci '//...'
 pnpm exec smthrs run //:test-native
 ```
+
+### Verification and safety gates
+
+| Gate | Reproduce from the repository root | What fails the gate |
+| --- | --- | --- |
+| Lean | `pnpm run formal` | Snapshot, fee, Layer dependency, typed error or close-count model fails to compile |
+| SMT | `python3 verify/smt/run_smt_suite.py --check` | Source or proof drift, inconsistent assumptions, solver uncertainty or counterexample |
+| [Safety review](./SAFETY.md) | `python3 scripts/check-safety-audit.py` | Missing, changed or removed production modules |
+| Differential state | `pnpm run build && node verify/state.mjs` | Wrong balance, snapshot ID, revert result or error tag at any step |
+| Benchmarks | `pnpm run bench -- --smoke` after build | RPC, rollback, fee or signature verification mismatch |
+
+The state campaign accepts a positive integer `STATE_STEPS`. The RPC benchmark
+alternates sample order between a fresh Layer scope and a reused one in the same
+process. Timings include correctness checks. IQR describes the middle half of
+sample costs alongside median, p95 and p99. Proofs describe abstract models.
+Source pins require review whenever the implementation or SMT model changes.
+
+A four-vCPU Cloudflare smoke run verified 26 theorems in 2 modules, 3 SMT
+models with 5 production source pins, 47 audit entries, 4,096 state transitions
+and 6 benchmark workloads. The 3-call RPC median was 301.23 µs with a reused
+scope and 774.42 µs with a fresh scope. These measurements are observations,
+not performance thresholds. Live interop used the historical
+`packages/voltaire-effect` from `evmts/voltaire` at
+`9c53e4616ca6ed8a1c9bbee8ec1ce69a2a18e509` via `VOLTAIRE_EFFECT_PATH`.

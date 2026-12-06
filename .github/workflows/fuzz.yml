@@ -1,0 +1,25 @@
+name: Differential state fuzz
+on:
+  pull_request:
+  push:
+  schedule:
+    - cron: "17 4 * * *"
+permissions:
+  contents: read
+jobs:
+  fuzz:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 11.25.0
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "26"
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm run build
+      - run: pnpm run test:fuzz
+      - run: node verify/state.mjs
+        env:
+          STATE_STEPS: ${{ github.event_name == 'schedule' && '100000' || '4096' }}

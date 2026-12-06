@@ -23,7 +23,7 @@ Follow the [Uphill rules](.agents/uphill/rules.md), which `uphill rules --write`
   - `pnpm test`
   - `pnpm run test:fuzz`
   - `pnpm run bench -- --smoke`
-  - `pnpm run formal` (`cd formal && lake build` — Lean 4 `v4.32.0`, zero `sorry`, zero custom axioms)
+  - `pnpm run formal` (`cd verify/lean && lake build` — Lean 4 `v4.35.0`, zero `sorry`, zero custom axioms)
   - `node scripts/check-package-exports.mjs`
 - **Smithers (Contributor Incremental CI & Factory — not required at runtime)**:
   - `PACKAGE.ts` mirrors the scripts above as cached targets; `.smithers/WORKSPACE.ts` declares the workspace and remote cache (`https://build.smithers.sh`).
