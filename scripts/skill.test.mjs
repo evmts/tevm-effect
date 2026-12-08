@@ -16,6 +16,12 @@ const readme = read("README.md")
 const examples = readdirSync(new URL("examples/skill/", root)).filter((name) => name.endsWith(".mjs")).sort()
 const blocks = [...skill.matchAll(/```js\n([\s\S]*?)```/g)].map((match) => match[1])
 const prose = skill.replace(/```[\s\S]*?```/g, "")
+// A parent that sets FORCE_COLOR (nx, turbo, some CI) makes Node colour what
+// console.log prints for bigints and booleans. Node also warns on stderr when
+// NO_COLOR is set beside FORCE_COLOR, so the examples get FORCE_COLOR=0 alone.
+const plainEnv = Object.fromEntries(
+  Object.entries({ ...process.env, FORCE_COLOR: "0" }).filter(([key]) => key !== "NO_COLOR" && key !== "NODE_DISABLE_COLORS"),
+)
 
 test("the package is built", () => {
   assert.ok(existsSync(new URL("dist/index.js", root)), "run `pnpm run build` first")
@@ -46,6 +52,7 @@ for (const name of examples) {
     const stdout = execFileSync(process.execPath, [fileURLToPath(new URL(`examples/skill/${name}`, root))], {
       cwd: fileURLToPath(root),
       encoding: "utf8",
+      env: plainEnv,
     })
     assert.deepEqual(stdout.trimEnd().split("\n"), expected)
   })
