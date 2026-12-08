@@ -14,6 +14,16 @@ Requires Node.js `^22.22.3 || >=24.11.1` (for the Node platform adapter) or any 
 pnpm add @tevm/effect effect
 ```
 
+**Published versus checkout.** Version 2.0.0 is not on npm yet. On 2026-12-07 `npm view @tevm/effect version` printed `1.0.0-next.148`, an unrelated Effect 3 package from `evmts/tevm-monorepo` that has none of the entry points below. Run that command first. While it prints a 1.x version, build this checkout and install the packed tarball:
+
+```bash
+# in a clone of evmts/tevm-effect
+pnpm install --frozen-lockfile && pnpm run build && npm pack --ignore-scripts
+
+# in your project
+npm install ../tevm-effect/tevm-effect-2.0.0.tgz effect@4.1.1
+```
+
 Install optional peer dependencies only for the adapters you use:
 
 ```bash
@@ -21,11 +31,21 @@ Install optional peer dependencies only for the adapters you use:
 pnpm add @evmts/zevm
 
 # Full Solidity ABI codec, Keccak-256, local Secp256k1 & post-quantum signers (@tevm/effect/voltaire)
+# @tevm/effect/replay imports it too and fails to load without it
 pnpm add @tevm/voltaire
 
 # Node HTTP JSON-RPC server (serveJsonRpcNode in @tevm/effect/platform/node)
+# Every import of @tevm/effect/platform/node needs it, including ZevmBackendNode alone
 pnpm add @effect/platform-node
 ```
+
+## Coding agents
+
+```bash
+npx skills add evmts/tevm-effect --skill tevm-effect
+```
+
+[`skills/tevm-effect/SKILL.md`](./skills/tevm-effect/SKILL.md) tells an agent which package it has, lists each entry point with the peers it imports, and holds two offline examples from [`examples/skill/`](./examples/skill/). After a build, `node --test scripts/skill.test.mjs` runs both examples and checks every name in the skill against `dist/`. This repository has no MCP server.
 
 ## Tevm Stack & Choosing a Package
 

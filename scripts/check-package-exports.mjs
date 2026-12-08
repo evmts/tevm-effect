@@ -43,6 +43,7 @@ try {
   )
   assert.equal(manifest.exports["./package.json"], "./package.json")
   assert.ok(packedPaths.has("package.json"), "./package.json must be packed")
+  assert.ok(packedPaths.has("skills/tevm-effect/SKILL.md"), "skills/tevm-effect/SKILL.md must be packed")
 
   for (const [subpath, entry] of Object.entries(codeEntries)) {
     const conditions = manifest.exports[subpath]
