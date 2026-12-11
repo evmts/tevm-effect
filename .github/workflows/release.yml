@@ -1,0 +1,151 @@
+name: Release
+
+# Manual only. Every run builds, packs, and installs the exact npm archive in a
+# clean consumer project; a dry run (`publish: false`) works on any branch. With `publish: true` the same archive is published to
+# npm through OIDC Trusted Publishing (no NPM_TOKEN) after CI has succeeded for
+# the commit on main, then tagged as a GitHub Release.
+#
+# npm side, once: on npmjs.com, @tevm/effect > Settings > Trusted Publisher,
+# set GitHub Actions, organization `evmts`, repository `tevm-effect`, workflow
+# `release.yml`, environment `npm`. That publisher is currently
+# evmts/tevm-monorepo `prerelease.yml`; npm holds one trusted publisher per
+# package, so switching it ends monorepo prereleases of @tevm/effect. Until it
+# is switched, the publish step fails authentication. On GitHub, give the `npm`
+# environment a deployment branch policy of `main` only.
+on:
+  workflow_dispatch:
+    inputs:
+      publish:
+        description: Publish the verified archive from main to npm
+        required: true
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release-${{ inputs.publish && 'publish' || github.sha }}
+  cancel-in-progress: false
+
+jobs:
+  pack:
+    name: Build, pack, and install the archive
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    outputs:
+      version: ${{ steps.pack.outputs.version }}
+      archive: ${{ steps.pack.outputs.archive }}
+      sha256: ${{ steps.pack.outputs.sha256 }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Require the current head of main
+        if: inputs.publish
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          test "$GITHUB_REF" = refs/heads/main
+          test "$(gh api "repos/$GITHUB_REPOSITORY/commits/main" --jq .sha)" = "$GITHUB_SHA"
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 10
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "24"
+          cache: "pnpm"
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm run build
+      - run: node scripts/check-package-exports.mjs
+      - name: Pack the archive
+        id: pack
+        run: |
+          set -euo pipefail
+          version=$(jq -er .version package.json)
+          archive=$(npm pack --ignore-scripts --json | jq -er '.[0].filename')
+          test "$archive" = "tevm-effect-${version}.tgz"
+          sha256sum "$archive" | tee SHA256SUMS.txt
+          {
+            echo "version=$version"
+            echo "archive=$archive"
+            echo "sha256=$(sha256sum "$archive" | cut -d' ' -f1)"
+          } >> "$GITHUB_OUTPUT"
+      - name: Install the exact archive in a clean consumer project
+        env:
+          ARCHIVE: ${{ steps.pack.outputs.archive }}
+        run: node scripts/release-smoke.mjs "$ARCHIVE"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: npm-archive
+          path: |
+            ${{ steps.pack.outputs.archive }}
+            SHA256SUMS.txt
+          retention-days: 14
+
+  publish:
+    name: Publish to npm and GitHub Releases
+    if: inputs.publish
+    needs: pack
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    environment: npm
+    permissions:
+      actions: read
+      contents: write
+      id-token: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      VERSION: ${{ needs.pack.outputs.version }}
+      ARCHIVE: ${{ needs.pack.outputs.archive }}
+      SMOKED_SHA256: ${{ needs.pack.outputs.sha256 }}
+    steps:
+      - name: Require successful CI on main for this commit
+        run: |
+          set -euo pipefail
+          test "$(gh api "repos/$GITHUB_REPOSITORY/commits/main" --jq .sha)" = "$GITHUB_SHA"
+          run=$(gh run list -R "$GITHUB_REPOSITORY" --workflow ci.yml --branch main --event push --commit "$GITHUB_SHA" --limit 1 --json databaseId --jq '.[0].databaseId')
+          test -n "$run"
+          gh run watch "$run" -R "$GITHUB_REPOSITORY" --exit-status --interval 30
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "24"
+      - name: Use an npm with OIDC Trusted Publishing
+        run: npm install -g npm@11.17.0 && npm --version
+      - uses: actions/download-artifact@v4
+        with:
+          name: npm-archive
+      - name: Require the archive the pack job smoke-tested
+        run: echo "${SMOKED_SHA256}  ${ARCHIVE}" | sha256sum -c -
+      - name: Publish the verified archive with provenance
+        run: |
+          set -euo pipefail
+          if npm view "@tevm/effect@${VERSION}" version >/dev/null 2>&1; then
+            echo "@tevm/effect@${VERSION} is already on npm"
+          else
+            # Plain semver goes to `latest`; X.Y.Z-id.N goes to the `id` dist-tag.
+            tag=latest
+            case "$VERSION" in *-*) tag="${VERSION#*-}"; tag="${tag%%.*}" ;; esac
+            case "$tag" in *[!0-9]*) ;; *) tag=next ;; esac
+            env -u NODE_AUTH_TOKEN -u NPM_TOKEN NPM_CONFIG_USERCONFIG=/dev/null \
+              npm publish "./${ARCHIVE}" --registry=https://registry.npmjs.org --access public --provenance --ignore-scripts --tag "$tag"
+          fi
+          expected="sha512-$(openssl dgst -sha512 -binary "$ARCHIVE" | base64 -w0)"
+          for _ in 1 2 3 4 5 6; do
+            published=$(npm view "@tevm/effect@${VERSION}" dist.integrity 2>/dev/null || true)
+            test -n "$published" && break
+            sleep 10
+          done
+          test "$published" = "$expected" || { echo "::error::npm integrity $published differs from archive $expected"; exit 1; }
+          echo "npm @tevm/effect@${VERSION} integrity matches the verified archive"
+      - name: Create the GitHub Release
+        run: |
+          set -euo pipefail
+          tag="v${VERSION}"
+          if gh release view "$tag" -R "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            echo "Release $tag already exists"
+            exit 0
+          fi
+          gh release create "$tag" "$ARCHIVE" SHA256SUMS.txt -R "$GITHUB_REPOSITORY" \
+            --target "$GITHUB_SHA" --title "$tag" --generate-notes
