@@ -5,13 +5,15 @@ name: Release
 # npm through OIDC Trusted Publishing (no NPM_TOKEN) after CI has succeeded for
 # the commit on main, then tagged as a GitHub Release.
 #
-# npm side, once: on npmjs.com, @tevm/effect > Settings > Trusted Publisher,
-# set GitHub Actions, organization `evmts`, repository `tevm-effect`, workflow
-# `release.yml`, environment `npm`. That publisher is currently
-# evmts/tevm-monorepo `prerelease.yml`; npm holds one trusted publisher per
-# package, so switching it ends monorepo prereleases of @tevm/effect. Until it
-# is switched, the publish step fails authentication. On GitHub, give the `npm`
-# environment a deployment branch policy of `main` only.
+# In the npm settings for @tevm/effect, add a GitHub Actions trusted publisher
+# for evmts/tevm-effect, workflow release.yml, environment npm. Enable direct
+# npm publish on this trusted publisher; the default permits staging. Until npm
+# grants direct publishing here, the registry rejects this workflow's publish.
+# npm supports ten trusted publishers per package. Its tevm-monorepo
+# prerelease.yml publisher can remain in place. Historical release provenance
+# records that workflow, while package settings show active publishers.
+# On GitHub, restrict the npm environment's deployment branches to main only.
+# https://docs.npmjs.com/trusted-publishers/#managing-trusted-publisher-configurations
 on:
   workflow_dispatch:
     inputs:
