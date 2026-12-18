@@ -13,11 +13,13 @@ assert.match(manifest.version, version, "package.json must declare a semantic ve
 const cache = mkdtempSync(join(tmpdir(), "tevm-effect-pack-"))
 
 try {
-  const [pack] = JSON.parse(execFileSync(
+  const report = JSON.parse(execFileSync(
     "npm",
     ["pack", "--dry-run", "--offline", "--ignore-scripts", "--json", "--cache", cache],
     { cwd: packageDir, encoding: "utf8" },
   ))
+  const [pack] = Object.values(report)
+  assert.equal(Object.keys(report).length, 1, "npm pack must report one package")
   assert.equal(manifest.name, "@tevm/effect")
   assert.equal(pack.version, manifest.version, "npm pack must preserve the declared version")
   assert.equal(manifest.type, "module")

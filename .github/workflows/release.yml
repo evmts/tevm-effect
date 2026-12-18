@@ -53,7 +53,7 @@ jobs:
           test "$(gh api "repos/$GITHUB_REPOSITORY/commits/main" --jq .sha)" = "$GITHUB_SHA"
       - uses: pnpm/action-setup@v4
         with:
-          version: 10
+          version: 12.30.1
       - uses: actions/setup-node@v4
         with:
           node-version: "26.15.1"
@@ -66,7 +66,7 @@ jobs:
         run: |
           set -euo pipefail
           version=$(jq -er .version package.json)
-          archive=$(npm pack --ignore-scripts --json | jq -er '.[0].filename')
+          archive=$(npm pack --ignore-scripts --json | jq -er '.[] | .filename')
           test "$archive" = "tevm-effect-${version}.tgz"
           sha256sum "$archive" | tee SHA256SUMS.txt
           {
@@ -114,7 +114,7 @@ jobs:
         with:
           node-version: "26.15.1"
       - name: Use an npm with OIDC Trusted Publishing
-        run: npm install -g npm@11.17.0 && npm --version
+        run: npm install -g npm@12.2.3 && npm --version
       - uses: actions/download-artifact@v4
         with:
           name: npm-archive
