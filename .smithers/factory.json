@@ -194,7 +194,7 @@
       "summary": null,
       "featured": false,
       "kind": "ts",
-      "path": ".smithers/flows/deps-rebuild/flow.ts",
+      "path": ".smithers/workflows/deps-rebuild.ts",
       "capabilities": [
         "sandbox:job"
       ],
@@ -240,7 +240,7 @@
       "summary": null,
       "featured": false,
       "kind": "ts",
-      "path": ".smithers/flows/gardening/flow.ts",
+      "path": ".smithers/workflows/gardening.ts",
       "capabilities": [
         "sandbox:job"
       ],
