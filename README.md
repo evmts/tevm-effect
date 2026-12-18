@@ -31,11 +31,11 @@ Install optional peer dependencies only for the adapters you use:
 pnpm add @evmts/zevm
 
 # Full Solidity ABI codec, Keccak-256, local Secp256k1 & post-quantum signers (@tevm/effect/voltaire)
-# @tevm/effect/replay imports it too and fails to load without it
+# @tevm/effect/replay loads @tevm/voltaire lazily when hashing contract bytecode (unless ReplayKeccakLayer is provided)
 pnpm add @tevm/voltaire
 
 # Node HTTP JSON-RPC server (serveJsonRpcNode in @tevm/effect/platform/node)
-# Every import of @tevm/effect/platform/node needs it, including ZevmBackendNode alone
+# Loaded lazily when serveJsonRpcNode is built; ZevmBackendNode does not require it
 pnpm add @effect/platform-node
 ```
 

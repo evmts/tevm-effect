@@ -21,14 +21,15 @@ hashes detect changes but cannot establish correspondence with a model.
 | src/layers.vibe | [FV] | Scope.dependencies models Common and backend availability for engine, transport and codec. | 04f8e8f4baca411e65ea19dd407eff440f42563e051e1bcf091d0a6d5d6fadaf |
 | src/platform/locate-zevm.ts | [ARG] | Trust only configured platform adapters and module locations. Review handle ownership on changes. | 404ecb53d877c87b1a03dde942eb55c9a4c64aaadd8dbf7851f89b26e4eb67de |
 | src/platform/node-backend.ts | [ARG] | Module paths and addon environment are process-wide trusted inputs. | 5c93fac0a83c1f57b7f09e470a06900823db0578e9d9be2b51ecd0e61f684bea |
-| src/platform/node-server.ts | [ARG] | Trust only configured platform adapters and module locations. Review handle ownership on changes. | be8f3d3066e0dc0f29f32579694f6d927aee837f85d220205c611cb15c3fbb6a |
+| src/platform/node-server.ts | [TEST] | optional-peers.test.ts exercises lazy @effect/platform-node loading and real HTTP serving. | c54780029f267f70d6db845cafec006e7d326247f71c5a098e841a1768ef6e72 |
 | src/platform/node.vibe | [FV] | Scope.drain models explicit and scoped close for both handles. Callers must not use escaped handles. | f29553703c562f4f95f4f410e373f13a06980cbff3296feecfa9dcbd1562434e |
 | src/platform/wasm-backend.ts | [ARG] | Treat injected WASM bindings as trusted code. Review returned pointers and ownership on ABI changes. | 1382daba6373f07ca6a2db1d73c514075f6d8254e210beb0fe7553bf783f53f9 |
 | src/platform/wasm.vibe | [TEST] | wasm.test.vibe exercises scoped adapter requests. Injected factories own native cleanup semantics. | cab99ba9804224da0436bfabbb774ed1baf4f259d05c670acc7699e0ccd53aa7 |
 | src/platform/zevm.d.ts | [ARG] | Trust only configured platform adapters and module locations. Review handle ownership on changes. | e1ab57092837db7c631145715210bad900371ca328eb7b928df4250ca8ab0d3f |
 | src/replay/call-frames.vibe | [ARG] | Replay consumes foreign execution data. Bound frame depth and payload sizes at ingestion. | b7d8cb7203b1a077e7ea66333a1398bb0cebbe8e9d059afb84830266d566e04c |
-| src/replay/fork-replay.vibe | [ARG] | Replay consumes foreign execution data. Bound frame depth and payload sizes at ingestion. | 3035292d3f145a32f3ea626c2d75a62f8c2f35b507ca8fbf510c464c63bd6385 |
+| src/replay/fork-replay.vibe | [TEST] | replay.test.vibe and optional-peers.test.ts exercise lazy hydration and injectable ReplayKeccak. | efa7b6bb676ca3afb85709a43d6bd210ba4a395adb1df85b4efebaec88eb624d |
 | src/replay/index.vibe | [ARG] | Replay consumes foreign execution data. Bound frame depth and payload sizes at ingestion. | 34487159ee9a0eb5b3328a4d9bd80965eaa9d95fcfe54d28f00b7e5e015b1e76 |
+| src/replay/keccak.ts | [TEST] | optional-peers.test.ts verifies lazy @tevm/voltaire loading and missing-peer failure reporting. | 1e8eed9878d439760c6d17cc92869826ffbcf44bc3d3fe55a67f43670850429a |
 | src/replay/op-stack.vibe | [FV] | fee.smt2 checks the valid fee domain. Chain selection and malformed inputs remain caller responsibilities. | 491a6941fc2912dce3bc9aa261c742ab1e1705436d493b37cf306989d5cafd23 |
 | src/replay/wasm-call-abi.ts | [ARG] | Replay consumes foreign execution data. Bound frame depth and payload sizes at ingestion. | 8a7695c4c88aa0aa315cdc8f2fc8ba557d13053f1f979f673008e7ad4a80ad58 |
 | src/server/http.vibe | [TEST] | http.test.vibe covers JSON-RPC dispatch. Deploy behind access controls and request size limits. | 8809c96f11e478b06971ef9e75ac1eb6b491e893bbbc2e6770bb45fabae12a2f |

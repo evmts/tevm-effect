@@ -1,9 +1,9 @@
 // Platform-agnostic, Effect-native async fork replay & simulation engine for @tevm/effect.
-// Powered by stateless call-level ZEVM WASM (MISSING-state lazy hydration) + @tevm/voltaire Keccak256.
+// Powered by stateless call-level ZEVM WASM (MISSING-state lazy hydration) + lazy/injected Keccak-256.
 // Zero node:* imports: runs in Cloudflare Workers, Browsers, and Node.js.
 
-import { voltaireKeccak256 } from "../voltaire/native-voltaire.ts"
 import { buildCallFrameTree, type CallFrame, decodeErrorStringRevert } from "./call-frames.vibe"
+import { hashHexWithVoltaire } from "./keccak.ts"
 import { chainConfigForId, effectiveGasPrice, intrinsicGas, isGuardedPrecompile, replayRulesAt } from "./op-stack.vibe"
 import {
   type CallAccount,
@@ -243,6 +243,31 @@ export service ReplayRpc {
 
 export function ReplayRpcLayer(client: ReplayRpcClient): Layer.Layer<ReplayRpc> {
   return Layer.succeed(ReplayRpc, client)
+}
+
+// ── Replay Keccak-256 Boundary (lazy @tevm/voltaire default, injectable DI) ──
+
+export interface ReplayKeccakClient {
+  readonly hashHex: (hex: string) => string!StateForkError
+}
+
+export service ReplayKeccak: ReplayKeccakClient {
+  static readonly key = "@tevm/effect/replay/ReplayKeccak"
+  static readonly defaultValue = (): ReplayKeccakClient => ({
+    hashHex: (hex) =>
+      tryPromise({
+        try: () => hashHexWithVoltaire(hex),
+        catch: (cause) =>
+          new StateForkError({
+            message: cause instanceof Error ? cause.message : String(cause),
+            cause,
+          }),
+      }),
+  })
+}
+
+export function ReplayKeccakLayer(client: ReplayKeccakClient): Layer.Layer<never> {
+  return Layer.succeed(ReplayKeccak, client)
 }
 
 // ── Fork Simulation & Transaction Trace Types ────────────────────────────────
@@ -553,6 +578,7 @@ effect function rpcCall<T>(
 effect function fetchAccountIntoOverlay(
   rpc: ReplayRpcClient,
   meter: ReplayMeter.Shape,
+  keccak: ReplayKeccakClient,
   overlay: ForkOverlay,
   address: string,
 ): void!(ForkUnavailable | StateForkError) {
@@ -566,12 +592,12 @@ effect function fetchAccountIntoOverlay(
   const balance = parseRpcQuantity(balRaw, 0n)
   const nonce = parseRpcQuantity(nonceRaw, 0n)
   const code = typeof codeRaw === "string" && codeRaw.startsWith("0x") ? codeRaw.toLowerCase() : "0x"
-  const codeHash = code === "0x"
+  const hashedCode = code === "0x"
     ? EMPTY_CODE_HASH
-    : (try Effect.try({
-      try: () => voltaireKeccak256(code as `0x${string}`),
-      catch: (cause) => new StateForkError({ message: `keccak256 failed for ${addr}`, cause }),
-    })).toLowerCase()
+    : keccak.hashHex(code) catch effect (cause) => {
+      throw new StateForkError({ message: `keccak256 failed for ${addr}: ${cause.message}`, cause })
+    }
+  const codeHash = hashedCode.toLowerCase()
   overlay.accounts.set(addr, {
     address: addr,
     nonce,
@@ -623,13 +649,14 @@ effect function fetchBlockHashIntoOverlay(
 effect function hydrateMissing(
   rpc: ReplayRpcClient,
   meter: ReplayMeter.Shape,
+  keccak: ReplayKeccakClient,
   overlay: ForkOverlay,
   missing: CallMissing,
 ): void!(ForkUnavailable | StateForkError) {
   const tasks: Array<void!(ForkUnavailable | StateForkError)> = []
   for (const addr of missing.accounts) {
     if (!overlay.accounts.has(addr.toLowerCase())) {
-      tasks.push(fetchAccountIntoOverlay(rpc, meter, overlay, addr))
+      tasks.push(fetchAccountIntoOverlay(rpc, meter, keccak, overlay, addr))
     }
   }
   for (const slot of missing.storageSlots) {
@@ -681,6 +708,7 @@ effect function executeWithLazyHydration(
   engine: CallEngine.Shape,
   rpc: ReplayRpcClient,
   meter: ReplayMeter.Shape,
+  keccak: ReplayKeccakClient,
   overlay: ForkOverlay,
   call: CallRequestInput,
   guardVersion: number,
@@ -694,7 +722,7 @@ effect function executeWithLazyHydration(
   const seedAccounts = call.kind === "create" || call.kind === "create2" || call.to === call.caller
     ? [call.caller]
     : [call.caller, call.to]
-  try hydrateMissing(rpc, meter, overlay, {
+  try hydrateMissing(rpc, meter, keccak, overlay, {
     accounts: seedAccounts,
     storageSlots: [],
     codeHashes: [],
@@ -747,7 +775,7 @@ effect function executeWithLazyHydration(
       throw new MissingStateLoop({ rounds: round, reason: "repeated", key: keys[0]! })
     }
 
-    try hydrateMissing(rpc, meter, overlay, outcome)
+    try hydrateMissing(rpc, meter, keccak, overlay, outcome)
   }
 }
 
@@ -763,6 +791,7 @@ export effect function forkSimulate(
   const engine = try CallEngine
   const rpc = try ReplayRpc
   const meter = try ReplayMeter
+  const keccak = try ReplayKeccak
 
   const chainIdRaw = try rpcCall<unknown>(rpc, meter, "eth_chainId", [], true)
   const chainId = parseRpcQuantity(chainIdRaw, 8453n)
@@ -828,7 +857,7 @@ export effect function forkSimulate(
       : undefined,
   }
 
-  const done = try executeWithLazyHydration(engine, rpc, meter, overlay, callInput, guardVersion)
+  const done = try executeWithLazyHydration(engine, rpc, meter, keccak, overlay, callInput, guardVersion)
   const outputBytes = hexToBytes(done.output)
   const totalGasUsed = intrinsic + done.gasUsed
   const revertReason = done.status === "revert" ? decodeErrorStringRevert(outputBytes) : undefined
@@ -883,6 +912,7 @@ export effect function forkTraceTransaction(
   const engine = try CallEngine
   const rpc = try ReplayRpc
   const meter = try ReplayMeter
+  const keccak = try ReplayKeccak
   const targetHash = txHash.toLowerCase()
 
   const chainIdRaw = try rpcCall<unknown>(rpc, meter, "eth_chainId", [], true)
@@ -930,7 +960,7 @@ export effect function forkTraceTransaction(
     const dataBytes = hexToBytes(tx.input)
 
     // Ensure sender account is loaded and apply pre-execution state transitions.
-    try fetchAccountIntoOverlay(rpc, meter, overlay, tx.from)
+    try fetchAccountIntoOverlay(rpc, meter, keccak, overlay, tx.from)
     const sender = overlay.accounts.get(tx.from)!
 
     if (isDeposit) {
@@ -1000,7 +1030,7 @@ export effect function forkTraceTransaction(
         : undefined,
     }
 
-    const done = try executeWithLazyHydration(engine, rpc, meter, overlay, callInput, guardVersion)
+    const done = try executeWithLazyHydration(engine, rpc, meter, keccak, overlay, callInput, guardVersion)
 
     if (done.status === "success") {
       applyDiffToOverlay(overlay, done)

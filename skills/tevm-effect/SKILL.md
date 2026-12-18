@@ -39,9 +39,9 @@ Inside the clone, files import `@tevm/effect` by name after `pnpm run build`. Th
 | --- | --- | --- |
 | `@tevm/effect` | `Common` Layers, `TevmCoreLive`, `eth_*`, `tevm_*`, `debug_*` and `engine_*` actions, streams, HTTP router. No `node:*` imports. | |
 | `@tevm/effect/testing` | `ZevmBackendMemory`, `DEFAULT_DEV_ACCOUNTS` | |
-| `@tevm/effect/platform/node` | `ZevmBackendNode`, `serveJsonRpcNode` | `@effect/platform-node` and `@evmts/zevm` |
+| `@tevm/effect/platform/node` | `ZevmBackendNode`, `serveJsonRpcNode` | `@evmts/zevm` for `ZevmBackendNode`; `@effect/platform-node` for `serveJsonRpcNode` (both loaded lazily) |
 | `@tevm/effect/platform/wasm` | `ZevmBackendWasm({ module, bytes or url })` | nothing at import; you pass it a ZEVM WASM module |
-| `@tevm/effect/replay` | `forkSimulate`, `forkTraceTransaction`, fork schedules, fee helpers | `@tevm/voltaire` |
+| `@tevm/effect/replay` | `forkSimulate`, `forkTraceTransaction`, `ReplayKeccakLayer`, fork schedules, fee helpers | nothing at import; `@tevm/voltaire` is loaded lazily for bytecode hashing unless `ReplayKeccakLayer` is provided |
 | `@tevm/effect/voltaire` | `VoltaireAbiCodecLive`, `SignerLocalVoltaire`, post-quantum services | `@tevm/voltaire` |
 | `@tevm/effect/zevm-call.wasm` | the WASM call engine that `wasmCallEngine` loads | |
 
@@ -101,7 +101,7 @@ console.log(intrinsicGas(new Uint8Array([0, 1, 2, 0]), false, true, 0, 0, 0)) //
 
 ## Rules
 
-- Two entry points import a peer when they load, although `package.json` marks every peer optional. `@tevm/effect/replay` stops with `Cannot find package '@tevm/voltaire'`. `@tevm/effect/platform/node` stops with `Cannot find package '@effect/platform-node'`, even when you want only `ZevmBackendNode`.
+- Optional peers are loaded lazily: `@tevm/effect`, `@tevm/effect/testing`, `@tevm/effect/platform/wasm`, `@tevm/effect/platform/node`, and `@tevm/effect/replay` all import without optional peers installed. `@tevm/effect/platform/node` loads `@evmts/zevm` only when `ZevmBackendNode` is built and `@effect/platform-node` only when `serveJsonRpcNode` is built; `@tevm/effect/replay` loads `@tevm/voltaire` only when hashing contract bytecode without a custom `ReplayKeccakLayer`. Only `@tevm/effect/voltaire` imports `@tevm/voltaire` eagerly at load.
 - `ZevmBackendMemory` is a test double. It returns `0n` for the balance of a malformed address such as `"0x1234"`, and its block hashes are not Keccak-256 hashes. Check hashes, gas and execution against `ZevmBackendNode` or `ZevmBackendWasm`.
 - Expected failures arrive in the Effect error channel as tagged errors: `TransportError`, `CodecError` and the rest of `TevmError`. Handle them with `Effect.catchTag`.
 - Build the Layer once and provide it once. Each `Effect.provide` of `TevmCoreLive` builds a new engine: a balance set under one `provide` reads `0n` under the next.

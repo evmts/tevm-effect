@@ -13,9 +13,11 @@ import {
   isB20Address,
   isGuardedPrecompile,
   OP_FORKS,
+  ReplayKeccakLayer,
   ReplayMeterLive,
   ReplayRpcLayer,
   replayRulesAt,
+  StateForkError,
   wasmCallEngine,
   WasmSource,
 } from "./index.vibe"
@@ -203,6 +205,90 @@ describe("@tevm/effect/replay (WASM Async Fork Replay Engine)", () => {
         assert.strictEqual(traced.frame.output.length, 32)
         assert.strictEqual(traced.frame.output[31], 0x2a)
         assert.ok(traced.stats.engineRuns >= 2)
+      })
+    }
+  })
+
+  it.effect("forkSimulate supports custom ReplayKeccakLayer DI and surfaces hasher failures as StateForkError", effect () => {
+    const hashedInputs: Array<string> = []
+    const mockRpc = ReplayRpcLayer({
+      effect request<T = unknown>(method: string, params?: ReadonlyArray<unknown>): T!unknown {
+        if (method === "eth_chainId") return "0x2105" as T
+        if (method === "eth_getBlockByNumber") {
+          return {
+            number: "0x100",
+            hash: `0x${"".padStart(64, "11")}`,
+            timestamp: "0x6af4955b",
+            gasLimit: "0x1c9c380",
+            miner: "0x4200000000000000000000000000000000000011",
+            mixHash: `0x${"".padStart(64, "22")}`,
+            baseFeePerGas: "0x100",
+            transactions: [],
+          } as T
+        }
+        if (method === "eth_getBalance") return "0xde0b6b3a7640000" as T
+        if (method === "eth_getTransactionCount") return "0x1" as T
+        if (method === "eth_getCode") {
+          const addr = String(params?.[0] ?? "").toLowerCase()
+          return (addr === CONTRACT ? RETURN_42_CODE : "0x") as T
+        }
+        throw new UnexpectedRpcMethod({ method })
+      },
+    })
+
+    const customKeccak = ReplayKeccakLayer({
+      effect hashHex(hex: string) {
+        hashedInputs.push(hex)
+        return `0x${"".padStart(64, "ab")}`
+      },
+    })
+
+    const stack = Layer.mergeAll(
+      wasmCallEngine(WasmSource.Bytes({ bytes: wasmBytes })),
+      mockRpc,
+      ReplayMeterLive,
+      customKeccak,
+    )
+
+    provide stack {
+      const res = try forkSimulate({
+        blockNumber: 256n,
+        from: CALLER,
+        to: CONTRACT,
+        data: "0x",
+      })
+      try Effect.try(() => {
+        assert.strictEqual(res.status, "success")
+        assert.strictEqual(res.output[31], 0x2a)
+        assert.deepStrictEqual(hashedInputs, [RETURN_42_CODE])
+      })
+    }
+
+    const failingKeccak = ReplayKeccakLayer({
+      effect hashHex(_hex: string) {
+        throw new StateForkError({ message: "injected hasher unavailable" })
+      },
+    })
+
+    const failingStack = Layer.mergeAll(
+      wasmCallEngine(WasmSource.Bytes({ bytes: wasmBytes })),
+      mockRpc,
+      ReplayMeterLive,
+      failingKeccak,
+    )
+
+    provide failingStack {
+      const err = try Effect.flip(
+        forkSimulate({
+          blockNumber: 256n,
+          from: CALLER,
+          to: CONTRACT,
+          data: "0x",
+        }),
+      )
+      try Effect.try(() => {
+        assert.strictEqual(err._tag, "StateForkError")
+        assert.ok(err.message.includes("injected hasher unavailable"))
       })
     }
   })

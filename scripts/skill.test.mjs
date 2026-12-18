@@ -3,7 +3,9 @@
 // export the skill names exists. Run after `pnpm run build`.
 import assert from "node:assert/strict"
 import { execFileSync } from "node:child_process"
-import { existsSync, readdirSync, readFileSync } from "node:fs"
+import { cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs"
+import { tmpdir } from "node:os"
+import { join } from "node:path"
 import { test } from "node:test"
 import { fileURLToPath } from "node:url"
 
@@ -106,4 +108,34 @@ test("the package ships the skill and the README links it", () => {
   assert.ok(manifest.files.includes(skillPath), `package.json files must list ${skillPath}`)
   assert.match(readme, /^npx skills add evmts\/tevm-effect --skill tevm-effect$/m)
   assert.ok(readme.includes(`(./${skillPath})`), "README does not link the skill")
+})
+
+test("replay and platform/node load without optional peer dependencies installed", () => {
+  const rootPath = fileURLToPath(root)
+  const sandbox = mkdtempSync(join(tmpdir(), "tevm-effect-skill-no-peers-"))
+  try {
+    writeFileSync(join(sandbox, "package.json"), JSON.stringify({ name: "no-peers", private: true, type: "module" }))
+    const nm = join(sandbox, "node_modules")
+    const pkgDir = join(nm, "@tevm", "effect")
+    mkdirSync(pkgDir, { recursive: true })
+    mkdirSync(join(nm, "@noble"), { recursive: true })
+    cpSync(join(rootPath, "package.json"), join(pkgDir, "package.json"))
+    cpSync(join(rootPath, "dist"), join(pkgDir, "dist"), { recursive: true })
+    cpSync(join(rootPath, "wasm"), join(pkgDir, "wasm"), { recursive: true })
+    for (const dep of ["effect", "vibelang-runtime", "@noble/post-quantum"]) {
+      symlinkSync(join(rootPath, "node_modules", dep), join(nm, dep), "dir")
+    }
+    const probe = [
+      `import assert from "node:assert/strict"`,
+      `const replay = await import("@tevm/effect/replay")`,
+      `const node = await import("@tevm/effect/platform/node")`,
+      `assert.equal(replay.effectiveGasPrice(10n, undefined, 30n, 2n), 12n)`,
+      `assert.equal(typeof node.ZevmBackendNode, "function")`,
+      `assert.equal(typeof node.serveJsonRpcNode, "function")`,
+    ].join("\n")
+    writeFileSync(join(sandbox, "probe.mjs"), probe)
+    execFileSync(process.execPath, ["probe.mjs"], { cwd: sandbox, encoding: "utf8", env: plainEnv })
+  } finally {
+    rmSync(sandbox, { recursive: true, force: true })
+  }
 })
