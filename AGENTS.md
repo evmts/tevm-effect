@@ -3,7 +3,7 @@
 Follow the [Uphill rules](.agents/uphill/rules.md), which `uphill rules --write` rewrites from each metric's description: @.agents/uphill/rules.md
 
 - **Tevm Ecosystem Position**: `@tevm/effect` (`evmts/tevm-effect`) is the Effect 4 execution-node layer of the Tevm Ethereum stack, built on **ZEVM** (`@evmts/zevm`) and **Voltaire** (`@tevm/voltaire`). Sibling node: **`tevm`** (`evmts/tevm`, viem-compatible TypeScript client & bundler plugins). Downstream apps include **Stax** (`evmts/stax`) and **Tevm Games** (`evmts/tevm-games`).
-- **Language & Runtime**: Written in VibeLang (`.vibe`) targeting Effect `4.1.1` (`vibelang@0.0.15`), compiling to standard ESM JS + `.d.ts` declarations (`node` `^22.22.3 || >=24.11.1`).
+- **Language & Runtime**: Written in VibeLang (`.vibe`) targeting Effect `4.2.1` (`vibelang@0.0.15`), compiling to standard ESM JS + `.d.ts` declarations (`node` `^22.22.3 || >=24.11.1`).
 - **Version Control**: Use Jujutsu (`jj`) for all repository operations.
 - **Aggressive Dependency Injection**:
   - Core modules under `src/` (outside `src/platform/node*` and test-only path helpers) must NEVER import `node:*` or touch Node/browser globals directly; `src/platform/wasm*` and `src/replay/` must also stay 100% platform-agnostic.

@@ -1,6 +1,6 @@
 {
   "name": "@tevm/effect",
-  "version": "2.0.0",
+  "version": "2.0.1",
   "description": "Effect-native, aggressively dependency-injected TEVM powered by ZEVM and Voltaire",
   "license": "MIT",
   "author": "evmts",
@@ -81,12 +81,12 @@
     "check": "vibelang format --check && vibelang lint -p tsconfig.test.json && vitest run"
   },
   "dependencies": {
-    "@noble/post-quantum": "^0.7.1",
-    "effect": "4.1.1",
-    "vibelang-runtime": "0.0.15"
+    "@noble/post-quantum": "^0.8.0",
+    "effect": "4.2.1",
+    "vibelang-runtime": "0.0.16"
   },
   "peerDependencies": {
-    "@effect/platform-node": "4.1.1",
+    "@effect/platform-node": "4.1.1 || ^4.2.1",
     "@evmts/zevm": ">=0.1.0",
     "@tevm/voltaire": ">=0.4.0"
   },
@@ -102,25 +102,25 @@
     }
   },
   "devDependencies": {
-    "@effect/platform-node": "4.1.1",
-    "@effect/vitest": "4.1.1",
-    "@evmts/zevm": "^0.1.0",
-    "@smthrs/cli": "1.0.0-rc.18",
-    "@smthrs/targets": "1.0.0-rc.18",
-    "@tevm/voltaire": "^0.4.0",
-    "@types/node": "^22.15.0",
+    "@effect/platform-node": "4.2.1",
+    "@effect/vitest": "4.2.1",
+    "@evmts/zevm": "^0.2.0",
+    "@smthrs/cli": "1.0.0-rc.28",
+    "@smthrs/targets": "1.0.0-rc.28",
+    "@tevm/voltaire": "^0.7.0",
+    "@types/node": "^26.6.12",
     "vibelang": "0.0.15",
     "vibelang-vite": "0.0.15",
-    "vite": "8.3.5",
-    "vitest": "5.1.0"
+    "vite": "8.4.4",
+    "vitest": "5.1.2"
   },
   "engines": {
     "node": "^22.22.3 || >=24.11.1"
   },
   "overrides": {
-    "@effect/platform-node-shared": "4.1.1"
+    "@effect/platform-node-shared": "4.2.1"
   },
   "resolutions": {
-    "@effect/platform-node-shared": "4.1.1"
+    "@effect/platform-node-shared": "4.2.1"
   }
 }

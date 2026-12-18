@@ -20,7 +20,7 @@ const manifest = JSON.parse(readFileSync(join(root, "package.json"), "utf8"))
 assert.equal(basename(tarball), `tevm-effect-${manifest.version}.tgz`, "tarball does not match package.json version")
 
 // Peers pinned to the published versions this release was built against.
-const peers = ["effect@4.1.1", "@effect/platform-node@4.1.1", "@evmts/zevm@0.2.0", "@tevm/voltaire@0.6.1"]
+const peers = ["effect@4.2.1", "@effect/platform-node@4.2.1", "@evmts/zevm@0.2.0", "@tevm/voltaire@0.7.0"]
 const project = mkdtempSync(join(tmpdir(), "tevm-effect-consumer-"))
 const plainEnv = Object.fromEntries(
   Object.entries({ ...process.env, FORCE_COLOR: "0" }).filter(([key]) => key !== "NO_COLOR" && key !== "NODE_DISABLE_COLORS"),

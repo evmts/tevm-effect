@@ -1,6 +1,6 @@
 ---
 name: tevm-effect
-description: Use when writing Effect 4 or VibeLang code against @tevm/effect 2.x from evmts/tevm-effect - composing the Common, ZevmBackend and TevmCoreLive Layers, calling eth_* and tevm_* actions, testing against the in-memory backend, or using the replay fee and fork helpers. Start here to tell the 2.x checkout from the unrelated 1.x package that npm installs.
+description: Use when writing Effect 4 or VibeLang code against @tevm/effect 2.x from evmts/tevm-effect - composing the Common, ZevmBackend and TevmCoreLive Layers, calling eth_* and tevm_* actions, testing against the in-memory backend, or using the replay fee and fork helpers. Start here to tell the 2.x checkout from the older 1.x package.
 ---
 
 # @tevm/effect 2.x
@@ -9,17 +9,17 @@ description: Use when writing Effect 4 or VibeLang code against @tevm/effect 2.x
 
 ## Step 0: check which package you have
 
-Version 2.0.0 lives in this repository and is not on npm. The npm name holds an older, unrelated package.
+The 2.x series is published from this repository. Version 1.x comes from the older monorepo.
 
-| | npm `@tevm/effect` 1.x | this repository, 2.0.0 |
+| | npm `@tevm/effect` 1.x | this repository, 2.0.1 |
 | --- | --- | --- |
 | Source | `evmts/tevm-monorepo`, `packages/effect` | `evmts/tevm-effect` |
-| What `npm view @tevm/effect version` printed on 2026-12-07 | `1.0.0-next.148` | not published |
-| Effect | `effect` 3.18.1 | `effect` 4.1.1 |
+| Example version | `1.0.0-next.148` | `2.0.0` |
+| Effect | `effect` 3.18.1 | `effect` 4.2.1 |
 | Root exports | `createRequireEffect`, `parseJson`, `resolveAsync`, `fileExists` and six more | services, Layers, actions and streams |
 | `@tevm/effect/testing` and the other subpaths | `ERR_PACKAGE_PATH_NOT_EXPORTED` | exported |
 
-Run `npm view @tevm/effect version` first. While it prints a 1.x version, `pnpm add @tevm/effect` does not give you the API in this skill. Build the checkout and install the packed tarball:
+Run `npm view @tevm/effect version` first. To use this exact checkout before publication, build and install the packed tarball.
 
 ```bash
 # in a clone of evmts/tevm-effect
@@ -28,7 +28,7 @@ pnpm run build
 npm pack --ignore-scripts
 
 # in your project
-npm install ../tevm-effect/tevm-effect-2.0.0.tgz effect@4.1.1
+npm install ../tevm-effect/tevm-effect-2.0.1.tgz effect@4.2.1
 ```
 
 Inside the clone, files import `@tevm/effect` by name after `pnpm run build`. The two examples below are files in `examples/skill/` and run that way: `node examples/skill/read-chain.mjs`.

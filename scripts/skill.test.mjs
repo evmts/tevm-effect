@@ -100,8 +100,8 @@ test("the checkout instructions name this version and the packed file", () => {
     assert.ok(text.includes(tarball), `${name} does not name ${tarball}`)
     assert.ok(text.includes("npm view @tevm/effect version"), `${name} does not say how to check the published version`)
   }
-  assert.equal(manifest.dependencies.effect, "4.1.1", "the skill and README tell readers to install effect@4.1.1")
-  assert.ok(skill.includes("effect@4.1.1") && readme.includes("effect@4.1.1"))
+  assert.equal(manifest.dependencies.effect, "4.2.1", "the skill and README tell readers to install effect@4.2.1")
+  assert.ok(skill.includes("effect@4.2.1") && readme.includes("effect@4.2.1"))
 })
 
 test("the package ships the skill and the README links it", () => {

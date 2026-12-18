@@ -14,14 +14,14 @@ Requires Node.js `^22.22.3 || >=24.11.1` (for the Node platform adapter) or any 
 pnpm add @tevm/effect effect
 ```
 
-**Published versus checkout.** Version 2.0.0 is not on npm yet. On 2026-12-07 `npm view @tevm/effect version` printed `1.0.0-next.148`, an unrelated Effect 3 package from `evmts/tevm-monorepo` that has none of the entry points below. Run that command first. While it prints a 1.x version, build this checkout and install the packed tarball:
+Run `npm view @tevm/effect version` to check the current release. Version 2.0.0 introduced the Effect 4 API. To try the 2.0.1 checkout before publication, build and install its tarball.
 
 ```bash
 # in a clone of evmts/tevm-effect
 pnpm install --frozen-lockfile && pnpm run build && npm pack --ignore-scripts
 
 # in your project
-npm install ../tevm-effect/tevm-effect-2.0.0.tgz effect@4.1.1
+npm install ../tevm-effect/tevm-effect-2.0.1.tgz effect@4.2.1
 ```
 
 Install optional peer dependencies only for the adapters you use:
