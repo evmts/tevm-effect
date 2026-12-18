@@ -6,7 +6,7 @@ import { Smithers as S } from "@smthrs/targets"
 // rest from `.smithers/cache` (synced through build.smithers.sh when tokens are
 // present). Root `pnpm install --frozen-lockfile` runs first; smthrs itself
 // is a root devDependency so declarations and the CLI share one `effect`.
-export const runtime = S.Runtime.Node({ version: ">=26.4.0" })
+export const runtime = S.Runtime.Node({ version: ">=26.15.1" })
 export const packageManager = S.PackageManager.Pnpm({ version: "11.25.0", runtime })
 
 export const Workspace = S.Workspace("evmts-tevm-effect", {

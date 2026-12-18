@@ -15,7 +15,7 @@ jobs:
           version: 10
       - uses: actions/setup-node@v4
         with:
-          node-version: "24"
+          node-version: "26.15.1"
           cache: "pnpm"
       - run: pnpm install --frozen-lockfile
       - run: pnpm run build
@@ -85,7 +85,7 @@ jobs:
           version: 11.25.0
       - uses: actions/setup-node@v4
         with:
-          node-version: "26.4.0"
+          node-version: "26.15.1"
           cache: "pnpm"
       - run: pnpm install --frozen-lockfile
       - uses: actions/cache@v4

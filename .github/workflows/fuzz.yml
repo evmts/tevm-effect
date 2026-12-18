@@ -16,7 +16,7 @@ jobs:
           version: 11.25.0
       - uses: actions/setup-node@v4
         with:
-          node-version: "26"
+          node-version: "26.15.1"
       - run: pnpm install --frozen-lockfile
       - run: pnpm run build
       - run: pnpm run test:fuzz
