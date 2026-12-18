@@ -58,25 +58,22 @@ export function ZevmBackendWasm(
               Effect.sync(() => {
                 closeOnce(raw)
               }),
-          ).pipe(
-            Effect.map(
-              (raw): ZevmNodeHandle => ({
-                rpc: (rawJson: string) =>
-                  Effect.try({
-                    try: () => raw.rpc(rawJson),
-                    catch: (cause) =>
-                      new ZevmBindingError({
-                        reason: `ZEVM WASM RPC failed: ${errorMessage(cause)}`,
-                        cause,
-                      }),
-                  }),
-                close: () =>
-                  Effect.sync(() => {
-                    closeOnce(raw)
+          )
+          |> Effect.map(%, (raw): ZevmNodeHandle => ({
+            rpc: (rawJson: string) =>
+              Effect.try({
+                try: () => raw.rpc(rawJson),
+                catch: (cause) =>
+                  new ZevmBindingError({
+                    reason: `ZEVM WASM RPC failed: ${errorMessage(cause)}`,
+                    cause,
                   }),
               }),
-            ),
-          ),
+            close: () =>
+              Effect.sync(() => {
+                closeOnce(raw)
+              }),
+          })),
 
         createLightClient: (_config: LightClientConfig): ZevmLightClientHandle!ZevmBindingError!Scope.Scope =>
           fail(

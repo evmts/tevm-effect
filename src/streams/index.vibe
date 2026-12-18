@@ -84,7 +84,7 @@ export function transactionStream(
     emitCurrent: options.emitCurrent,
     pollInterval: options.pollInterval,
     includeTransactions: true,
-  }).pipe(Stream.flatMap((block) => Stream.fromIterable(block.transactions)))
+  }) |> Stream.flatMap(%, (block) => Stream.fromIterable(block.transactions))
 }
 
 export interface LogStreamOptions {
@@ -141,13 +141,12 @@ export function contractEventStream(
   filter: Omit<LogFilter, "fromBlock" | "toBlock" | "blockHash"> = {},
   options: LogStreamOptions = {},
 ): Stream.Stream<DecodedEventLog, TransportError | CodecError, Transport | AbiCodec> {
-  return logStream(filter, options).pipe(
-    Stream.mapEffect(effect (log) => {
+  return logStream(filter, options)
+    |> Stream.mapEffect(%, effect (log) => {
       const codec = try AbiCodec
       return (codec.decodeEventLog(abi, log)) catch () => null
-    }),
-    Stream.filter((decoded): decoded is DecodedEventLog => decoded !== null),
-  )
+    })
+    |> Stream.filter(%, (decoded): decoded is DecodedEventLog => decoded !== null)
 }
 
 export interface ReceiptStreamOptions {
@@ -162,16 +161,12 @@ export function receiptStream(
   options: ReceiptStreamOptions = {},
 ): Stream.Stream<ReceiptObject, TransportError | ReceiptTimeoutError, Transport> {
   const concurrency = options.concurrency ?? 4
-  return Stream.fromIterable(txHashes).pipe(
-    Stream.mapEffect(
-      (hash) =>
-        waitForTransactionReceipt(hash, {
-          pollInterval: options.pollInterval,
-          maxAttempts: options.maxAttempts,
-        }),
-      { concurrency },
-    ),
-  )
+  return Stream.fromIterable(txHashes)
+    |> Stream.mapEffect(%, (hash) =>
+      waitForTransactionReceipt(hash, {
+        pollInterval: options.pollInterval,
+        maxAttempts: options.maxAttempts,
+      }), { concurrency })
 }
 
 export interface BalanceChange {
@@ -196,14 +191,13 @@ export function accountBalanceStream(
     toBlock: options.toBlock,
     emitCurrent: true,
     pollInterval: options.pollInterval,
-  }).pipe(
-    Stream.mapEffect(effect (block) => {
+  })
+    |> Stream.mapEffect(%, effect (block) => {
       const blockNumber = try parseQuantityHex(block.number)
       const balance = try getBalance(address, "latest")
       return { blockNumber, balance }
-    }),
-    Stream.changesWith((a, b) => a.balance === b.balance),
-  )
+    })
+    |> Stream.changesWith(%, (a, b) => a.balance === b.balance)
 }
 
 export interface StateAccountEntry {

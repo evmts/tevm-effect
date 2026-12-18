@@ -23,11 +23,10 @@ const INTERNAL_ERROR_PAYLOAD = `{"jsonrpc":"2.0","id":null,"error":{"code":-3260
 
 function withCorsHeaders(response: HttpServerResponse.HttpServerResponse, cors: boolean) {
   if (!cors) return response
-  return response.pipe(
-    HttpServerResponse.setHeader("access-control-allow-origin", "*"),
-    HttpServerResponse.setHeader("access-control-allow-headers", "content-type"),
-    HttpServerResponse.setHeader("access-control-allow-methods", "POST, OPTIONS"),
-  )
+  return response
+    |> HttpServerResponse.setHeader(%, "access-control-allow-origin", "*")
+    |> HttpServerResponse.setHeader(%, "access-control-allow-headers", "content-type")
+    |> HttpServerResponse.setHeader(%, "access-control-allow-methods", "POST, OPTIONS")
 }
 
 /**
