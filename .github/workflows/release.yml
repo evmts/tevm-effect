@@ -2,7 +2,7 @@ name: Release
 
 # Manual only. Every run builds, packs, and installs the exact npm archive in a
 # clean consumer project; a dry run (`publish: false`) works on any branch. With `publish: true` the same archive is published to
-# npm through OIDC Trusted Publishing (no NPM_TOKEN) after CI has succeeded for
+# npm through OIDC Trusted Publishing (no NPM_TOKEN) after CI and safety checks have succeeded for
 # the commit on main, then tagged as a GitHub Release.
 #
 # In the npm settings for @tevm/effect, add a GitHub Actions trusted publisher
@@ -103,13 +103,15 @@ jobs:
       ARCHIVE: ${{ needs.pack.outputs.archive }}
       SMOKED_SHA256: ${{ needs.pack.outputs.sha256 }}
     steps:
-      - name: Require successful CI on main for this commit
+      - name: Require successful CI and safety checks on main for this commit
         run: |
           set -euo pipefail
           test "$(gh api "repos/$GITHUB_REPOSITORY/commits/main" --jq .sha)" = "$GITHUB_SHA"
-          run=$(gh run list -R "$GITHUB_REPOSITORY" --workflow ci.yml --branch main --event push --commit "$GITHUB_SHA" --limit 1 --json databaseId --jq '.[0].databaseId')
-          test -n "$run"
-          gh run watch "$run" -R "$GITHUB_REPOSITORY" --exit-status --interval 30
+          for workflow in ci.yml verify.yml; do
+            run=$(gh run list -R "$GITHUB_REPOSITORY" --workflow "$workflow" --branch main --event push --commit "$GITHUB_SHA" --limit 1 --json databaseId --jq '.[0].databaseId // empty')
+            test -n "$run"
+            gh run watch "$run" -R "$GITHUB_REPOSITORY" --exit-status --interval 30
+          done
       - uses: actions/setup-node@v4
         with:
           node-version: "26.15.1"
@@ -123,6 +125,7 @@ jobs:
       - name: Publish the verified archive with provenance
         run: |
           set -euo pipefail
+          test "$(gh api "repos/$GITHUB_REPOSITORY/commits/main" --jq .sha)" = "$GITHUB_SHA"
           if npm view "@tevm/effect@${VERSION}" version >/dev/null 2>&1; then
             echo "@tevm/effect@${VERSION} is already on npm"
           else

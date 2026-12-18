@@ -24,7 +24,7 @@ hashes detect changes but cannot establish correspondence with a model.
 | src/platform/node-server.ts | [TEST] | optional-peers.test.ts exercises lazy @effect/platform-node loading and real HTTP serving. | c54780029f267f70d6db845cafec006e7d326247f71c5a098e841a1768ef6e72 |
 | src/platform/node.vibe | [FV] | Scope.drain models explicit and scoped close for both handles. Callers must not use escaped handles. | f29553703c562f4f95f4f410e373f13a06980cbff3296feecfa9dcbd1562434e |
 | src/platform/wasm-backend.ts | [ARG] | Treat injected WASM bindings as trusted code. Review returned pointers and ownership on ABI changes. | 1382daba6373f07ca6a2db1d73c514075f6d8254e210beb0fe7553bf783f53f9 |
-| src/platform/wasm.vibe | [TEST] | wasm.test.vibe exercises scoped adapter requests. Injected factories own native cleanup semantics. | cab99ba9804224da0436bfabbb774ed1baf4f259d05c670acc7699e0ccd53aa7 |
+| src/platform/wasm.vibe | [TEST] | Both explicit close and the scope finalizer call closeOnce on the same raw handle. close.test.ts checks reentrancy. Injected factories own native cleanup semantics. | 1918264d5eba56ffea8995cc1173ac743fd57f0e83cbbb4c785442d958ffc067 |
 | src/platform/zevm.d.ts | [ARG] | Trust only configured platform adapters and module locations. Review handle ownership on changes. | e1ab57092837db7c631145715210bad900371ca328eb7b928df4250ca8ab0d3f |
 | src/replay/call-frames.vibe | [ARG] | Replay consumes foreign execution data. Bound frame depth and payload sizes at ingestion. | b7d8cb7203b1a077e7ea66333a1398bb0cebbe8e9d059afb84830266d566e04c |
 | src/replay/fork-replay.vibe | [TEST] | replay.test.vibe and optional-peers.test.ts exercise lazy hydration and injectable ReplayKeccak. | efa7b6bb676ca3afb85709a43d6bd210ba4a395adb1df85b4efebaec88eb624d |
@@ -32,7 +32,7 @@ hashes detect changes but cannot establish correspondence with a model.
 | src/replay/keccak.ts | [TEST] | optional-peers.test.ts verifies lazy @tevm/voltaire loading and missing-peer failure reporting. | 1e8eed9878d439760c6d17cc92869826ffbcf44bc3d3fe55a67f43670850429a |
 | src/replay/op-stack.vibe | [FV] | fee.smt2 checks the valid fee domain. Chain selection and malformed inputs remain caller responsibilities. | 491a6941fc2912dce3bc9aa261c742ab1e1705436d493b37cf306989d5cafd23 |
 | src/replay/wasm-call-abi.ts | [ARG] | Replay consumes foreign execution data. Bound frame depth and payload sizes at ingestion. | 8a7695c4c88aa0aa315cdc8f2fc8ba557d13053f1f979f673008e7ad4a80ad58 |
-| src/server/http.vibe | [TEST] | http.test.vibe covers JSON-RPC dispatch. Deploy behind access controls and request size limits. | 8809c96f11e478b06971ef9e75ac1eb6b491e893bbbc2e6770bb45fabae12a2f |
+| src/server/http.vibe | [TEST] | http.test.vibe covers JSON-RPC dispatch and opt-in CORS headers. Deploy behind access controls and request size limits. | 2339a52b11b4d2fcbb4ff09d15e5e89a94f9437bc0633bd85632c88b1492f5bf |
 | src/server/subscriptions.vibe | [ARG] | Subscription identifiers and stream lifetime must remain isolated between clients. | 464f48ff3fda5f7be497134cb9a324077320de5d3d9c82681d3ee5d34bfa7865 |
 | src/services/backend.vibe | [ARG] | Review injected configuration and service ownership. Keep state scoped and propagate typed failures. | 7fb61e39f6591a0e3a7fcc4359b38877127f6d821b766d09aba2f61a24b4f582 |
 | src/services/codec.vibe | [ARG] | Review injected configuration and service ownership. Keep state scoped and propagate typed failures. | 42717ccaeac9a5f972d6be7ccad9c0e544d34985d09153e2f918cc7ce865adc3 |
@@ -45,7 +45,7 @@ hashes detect changes but cannot establish correspondence with a model.
 | src/services/storage.vibe | [ARG] | Ref state is process-local. File paths require caller-controlled storage roots and permissions. | 92d7592b6b14fbcc476b94a2b97dea560a49bf00eeaf3283900211b81d4c6b62 |
 | src/services/transport-decorators.vibe | [ARG] | Retry and fallback can repeat writes. Restrict retries to idempotent methods. | dceb4c541e16c781a58b705583384ec9be3d981e81cec1eef9d4f664f6537dc2 |
 | src/services/transport.vibe | [FV] | Scope.bridge models the in-process error map only. HTTP peers still control envelope contents. | 61106cbe618aa246c872609107c03ec02be40e1e68a037ddbdce52fb2b6a6c4b |
-| src/streams/index.vibe | [ARG] | Consumers must scope stream subscriptions and release them on interruption. | 33fd69e24b19ca053a3ff416fb93e2184c3851b1cda1fd7e269c9994e8fd93c1 |
+| src/streams/index.vibe | [ARG] | The pipeline preserves receipt concurrency, log filtering and balance deduplication. Consumers must scope subscriptions and release them on interruption. | 9d750daf474a5e0c5c69d0246bfcbd7eb284b90b5c5925f5c2331888a874f498 |
 | src/testing/index.vibe | [ARG] | Memory fixtures are for isolated tests. Never treat their values as durable chain state. | 83e81027422d30743b339976beba0d1bed90450740d992e30abc1f213be74480 |
 | src/testing/math.ts | [ARG] | Memory fixtures are for isolated tests. Never treat their values as durable chain state. | 17a2bf5364b9a640c27893e630273adc30953e36ca5b3cadf6af14614a80b199 |
 | src/testing/memory-backend.vibe | [FUZZ] | verify/state.mjs checks cloned balances, snapshot order and stale IDs after each action. | 16824ef26a34fd04ae7364011fee5be50639f6e66c367bae51c7c7052113753b |
