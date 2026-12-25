@@ -1,0 +1,21 @@
+{
+  "name": "port-4018-fork-preview",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "test": "node --test preview.test.ts",
+    "typecheck": "tsc -p .",
+    "bench": "node bench.ts",
+    "demo": "node demo.ts"
+  },
+  "dependencies": {
+    "@tevm/effect": "2.0.1",
+    "@tevm/voltaire": "0.7.0",
+    "effect": "4.2.1"
+  },
+  "devDependencies": {
+    "@types/node": "^24.0.0",
+    "solc": "0.8.30",
+    "typescript": "~5.9.0"
+  }
+}
