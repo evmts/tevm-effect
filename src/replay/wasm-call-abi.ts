@@ -405,12 +405,12 @@ class WireCursor {
 
   u256(): bigint {
     if (!this.need(32)) return 0n
-    let v = 0n
-    for (let i = 0; i < 32; i++) {
-      v = (v << 8n) | BigInt(this.buf[this.offset + i]!)
-    }
+    // Whole 64-bit limbs: traces decode every stack word of every step through here.
+    const at = this.offset
+    const hi = (this.view.getBigUint64(at, false) << 64n) | this.view.getBigUint64(at + 8, false)
+    const lo = (this.view.getBigUint64(at + 16, false) << 64n) | this.view.getBigUint64(at + 24, false)
     this.offset += 32
-    return v
+    return (hi << 128n) | lo
   }
 
   hex(len: number): string {
