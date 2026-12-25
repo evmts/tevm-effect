@@ -1,0 +1,24 @@
+{
+  "retrieved": "2026-12-25",
+  "sources": [
+    { "id": "repo", "url": "https://github.com/evmts/tevm-effect/tree/9c1616e51e286a615b09015ea37233a607a6da69", "supports": "README.md, AGENTS.md, package.json and all code excerpts", "videos": ["state", "product", "engineering"] },
+    { "id": "npm-package", "url": "https://registry.npmjs.org/@tevm/effect", "supports": "29 versions, publish dates, unpacked sizes, dist-tags", "videos": ["state"] },
+    { "id": "npm-search", "url": "https://registry.npmjs.org/-/v1/search?text=@tevm/effect&size=20", "supports": "Weekly and monthly downloads, dependents and index date; one query per compared package", "videos": ["state"] },
+    { "id": "foundry", "url": "https://github.com/foundry-rs/foundry/blob/master/README.md", "supports": "Foundry, which includes Anvil, installs through foundryup as well as npm", "videos": ["state"] },
+    { "id": "example-run", "path": "data/example_run.json", "supports": "Recorded output of example/answer.mjs and example/memory.mjs", "videos": ["product"] },
+    { "id": "trace", "path": "data/trace.json", "supports": "Recorded JSON-RPC traffic, lock test, close count and timings from example/trace.mjs", "videos": ["engineering"] },
+    { "id": "upstream-checks", "path": "data/upstream_checks.json", "supports": "Results of the repository's own checks at the pinned commit", "videos": ["state"] }
+  ],
+  "unavailable": [
+    { "figure": "Users, production deployments", "reason": "No public source found" },
+    { "figure": "GitHub stars, forks, issues, contributors", "reason": "GitHub API refused this repository in the authoring session" },
+    { "figure": "Daily download history", "reason": "api.npmjs.org was blocked in the authoring session" },
+    { "figure": "Downloads by version", "reason": "Not present in the registry responses used" },
+    { "figure": "Use by Stax and Tevm Games", "reason": "AGENTS.md calls them downstream; their dependency lists were not checked" }
+  ],
+  "caveats": [
+    "The download entry for @tevm/effect was indexed on 2026-12-18, the day 2.0.1 was published. Entries for other packages have other index dates; see data/state.json.",
+    "npm downloads include CI, mirrors and repeat installs. They are not users.",
+    "The compared packages differ in scope. They were chosen because each runs, or helps run, an EVM locally."
+  ]
+}
