@@ -1,0 +1,159 @@
+// Wire-level contract of `HttpTransport`: what a remote node receives, and how each kind of
+// answer (result, JSON-RPC error, HTTP error, unparseable body, silence) reaches the caller.
+
+import { assert, describe, it } from "@effect/vitest"
+import { HttpClient, HttpClientResponse } from "effect/http"
+import { TestClock } from "effect/testing"
+import { HttpTransport, type HttpTransportOptions, Transport } from "../index.vibe"
+
+const ENDPOINT = "https://node.example/rpc"
+
+interface Envelope {
+  readonly jsonrpc: string
+  readonly id: number
+  readonly method: string
+  readonly params: unknown
+}
+
+interface SentRequest {
+  readonly url: string
+  readonly method: string
+  readonly headers: Readonly<Record<string, string | undefined>>
+  readonly body: Envelope
+}
+
+interface Reply {
+  readonly status?: number
+  readonly body?: string
+}
+
+module webResponse {
+  /** @throws {never} */
+  export function makeResponse(status: number, body: string): Response {
+    return new Response(status === 204 ? null : body, { status })
+  }
+
+  /** @throws {never} */
+  export function readBody(body: unknown): unknown {
+    return JSON.parse(new TextDecoder().decode((body as { readonly body: Uint8Array }).body))
+  }
+}
+
+import { makeResponse, readBody } from webResponse
+
+/** `HttpTransport` over a scripted HTTP client; the reply is computed from the decoded request. */
+function remoteNode(reply: (sent: SentRequest) => Reply!never, options?: HttpTransportOptions) {
+  const client = HttpClient.make((request) =>
+    effect {
+      const { status = 200, body = "" } = try reply({
+        url: request.url,
+        method: request.method,
+        headers: request.headers,
+        body: readBody(request.body) as Envelope,
+      })
+      return HttpClientResponse.fromWeb(request, makeResponse(status, body))
+    }
+  )
+  return Layer.provide(HttpTransport(ENDPOINT, options), Layer.succeed(HttpClient.HttpClient, client))
+}
+
+const REVERT_DATA = "0x08c379a0"
+
+describe("HttpTransport", () => {
+  it.effect("posts well-formed envelopes with configured headers and unique ids across fibers", effect () => {
+    const sent: Array<SentRequest> = []
+    const layer = remoteNode(
+      effect (request) => {
+        sent.push(request)
+        return { body: `{"jsonrpc":"2.0","id":${request.body.id},"result":"${request.body.method}"}` }
+      },
+      { headers: { authorization: "Bearer test-token" } },
+    )
+    provide layer {
+      const transport = try Transport
+      const results = try.all [
+        transport.request("eth_chainId"),
+        transport.request("eth_getBalance", ["0xabc", "latest"]),
+        transport.request("eth_blockNumber"),
+      ]
+      try Effect.try(() => {
+        assert.deepStrictEqual(results, ["eth_chainId", "eth_getBalance", "eth_blockNumber"])
+        assert.strictEqual(new Set(sent.map((s) => s.body.id)).size, 3)
+        assert.deepStrictEqual(sent.map((s) => s.body.params), [[], ["0xabc", "latest"], []])
+        for (const s of sent) {
+          assert.strictEqual(s.url, ENDPOINT)
+          assert.strictEqual(s.method, "POST")
+          assert.strictEqual(s.body.jsonrpc, "2.0")
+          assert.strictEqual(s.headers["content-type"], "application/json")
+          assert.strictEqual(s.headers["authorization"], "Bearer test-token")
+        }
+      })
+    }
+  })
+
+  it.effect("fails on a JSON-RPC error inside HTTP 200 and keeps its code and revert data", effect () => {
+    const layer = remoteNode(effect () => ({
+      body: `{"jsonrpc":"2.0","id":1,"error":{"code":3,"message":"execution reverted","data":"${REVERT_DATA}"}}`,
+    }))
+    provide layer {
+      const err = try Effect.flip((try Transport).request("eth_call", [{}]))
+      try Effect.try(() => {
+        assert.strictEqual(err._tag, "TransportError")
+        assert.strictEqual(err.method, "eth_call")
+        assert.strictEqual(err.code, 3)
+        assert.strictEqual(err.message, "execution reverted")
+        assert.strictEqual(err.data, REVERT_DATA)
+      })
+    }
+  })
+
+  it.effect("distinguishes HTTP failures, unparseable bodies and empty responses", effect () => {
+    let next: Reply = {}
+    provide remoteNode(effect () => next) {
+      const transport = try Transport
+
+      next = { status: 429, body: "slow down" }
+      const limited = try Effect.flip(transport.request("eth_chainId"))
+      // A gateway can send a JSON-RPC-shaped body with a failing status: the status still wins.
+      next = { status: 502, body: "{\"jsonrpc\":\"2.0\",\"id\":1,\"result\":\"0x1\"}" }
+      const gateway = try Effect.flip(transport.request("eth_chainId"))
+      next = { body: "<html>maintenance</html>" }
+      const html = try Effect.flip(transport.request("eth_chainId"))
+      next = { status: 204 }
+      const empty = try Effect.flip(transport.request("eth_chainId"))
+      // For a raw notification, 204 is the expected success.
+      const notified = try transport.rpc("{\"jsonrpc\":\"2.0\",\"method\":\"eth_chainId\"}")
+
+      try Effect.try(() => {
+        assert.strictEqual(limited.statusCode, 429)
+        assert.ok(limited.message.includes("slow down"))
+        assert.strictEqual(gateway.statusCode, 502)
+        assert.strictEqual(html._tag, "TransportError")
+        assert.strictEqual(html.code, -32700)
+        assert.strictEqual(empty._tag, "TransportError")
+        assert.strictEqual(notified, null)
+      })
+    }
+  })
+
+  it.effect("gives up on a silent node once the timeout elapses, and not before", effect () => {
+    const layer = remoteNode(effect () => {
+      try sleep("1 hour")
+      return {}
+    }, { timeout: "3 seconds" })
+    provide layer {
+      const transport = try Transport
+      const fiber = fork Effect.flip(transport.request("eth_chainId"))
+      try TestClock.adjust("2999 millis")
+      const early = fiber.pollUnsafe()
+      try TestClock.adjust("1 millis")
+      const err = try join fiber
+      try Effect.try(() => {
+        assert.strictEqual(early, undefined)
+        assert.strictEqual(err._tag, "TransportError")
+        assert.strictEqual(err.method, "eth_chainId")
+        assert.ok(err.message.includes("timed out"))
+      })
+    }
+  })
+})
