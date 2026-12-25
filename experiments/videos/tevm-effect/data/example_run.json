@@ -1,0 +1,20 @@
+{
+  "recorded": "2026-12-25",
+  "node": "v22.24.0",
+  "versions": {
+    "@tevm/effect": "2.0.1",
+    "effect": "4.2.1",
+    "@evmts/zevm": "0.2.0",
+    "@tevm/voltaire": "0.7.0"
+  },
+  "command": "node answer.mjs",
+  "exitCode": 0,
+  "stdout": [
+    "answer   42n",
+    "inside   5n",
+    "after    0n",
+    "block    2n",
+    "bad id   SnapshotNotFoundError"
+  ],
+  "memoryBackend": "eth_call 0x602a60005260206000f3"
+}

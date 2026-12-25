@@ -1,0 +1,5 @@
+__pycache__/
+out/
+stills/
+example/node_modules/
+example/package-lock.json
