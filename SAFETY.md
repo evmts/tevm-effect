@@ -16,7 +16,7 @@ hashes detect changes but cannot establish correspondence with a model.
 | src/actions/light.vibe | [ARG] | RPC callers supply parameters and trust transport result types. Validate untrusted peers before using results. | cd9652b2feb60ed0fce018616d7f04fd3cc9b65f8ca0fb989853c4eaae62897d |
 | src/actions/tevm.vibe | [FUZZ] | verify/state.mjs checks mutation and typed rejection of consumed snapshot IDs. | 372ab76207f4359aca84a9570a419ca9aeb4b644ff4f11e23de9c478237d0c98 |
 | src/errors.vibe | [ARG] | Public declarations and exports define trust boundaries. Type assertions cannot validate wire data. | 58e114dc2ce207cbd249e89f4a7f91fa9cd853845d1f7fea833881912d734e8f |
-| src/hex.vibe | [ARG] | JSON and hex conversions cross untrusted input boundaries. Validate sizes before decoding. | ad4274d193aa36a685bee4372430fc417a55439dc43340e8813b2d9d13d51067 |
+| src/hex.vibe | [ARG] | JSON and hex conversions cross untrusted input boundaries. Validate sizes before decoding. | feeeaeddda30d02bd522905ce03a6d0a0e3193ab4a9e24f3b6b2266cd2b8ed2e |
 | src/index.vibe | [ARG] | Public declarations and exports define trust boundaries. Type assertions cannot validate wire data. | 5d4228e8ccab865a081bb4ac9aa4ce54078be8ece218ce11efc6036385741650 |
 | src/layers.vibe | [FV] | Scope.dependencies models Common and backend availability for engine, transport and codec. | 04f8e8f4baca411e65ea19dd407eff440f42563e051e1bcf091d0a6d5d6fadaf |
 | src/platform/locate-zevm.ts | [ARG] | Trust only configured platform adapters and module locations. Review handle ownership on changes. | 404ecb53d877c87b1a03dde942eb55c9a4c64aaadd8dbf7851f89b26e4eb67de |
@@ -26,7 +26,7 @@ hashes detect changes but cannot establish correspondence with a model.
 | src/platform/wasm-backend.ts | [ARG] | Treat injected WASM bindings as trusted code. Review returned pointers and ownership on ABI changes. | 1382daba6373f07ca6a2db1d73c514075f6d8254e210beb0fe7553bf783f53f9 |
 | src/platform/wasm.vibe | [TEST] | Both explicit close and the scope finalizer call closeOnce on the same raw handle. close.test.ts checks reentrancy. Injected factories own native cleanup semantics. | 1918264d5eba56ffea8995cc1173ac743fd57f0e83cbbb4c785442d958ffc067 |
 | src/platform/zevm.d.ts | [ARG] | Trust only configured platform adapters and module locations. Review handle ownership on changes. | e1ab57092837db7c631145715210bad900371ca328eb7b928df4250ca8ab0d3f |
-| src/replay/call-frames.vibe | [ARG] | Replay consumes foreign execution data. Bound frame depth and payload sizes at ingestion. | b7d8cb7203b1a077e7ea66333a1398bb0cebbe8e9d059afb84830266d566e04c |
+| src/replay/call-frames.vibe | [ARG] | Replay consumes foreign execution data. Bound frame depth and payload sizes at ingestion. | 13daf768838b4fa29b337f0938a2d437b3d8f4f996f7ed0fb5bac8148347710e |
 | src/replay/fork-replay.vibe | [TEST] | replay.test.vibe and optional-peers.test.ts exercise lazy hydration and injectable ReplayKeccak. | efa7b6bb676ca3afb85709a43d6bd210ba4a395adb1df85b4efebaec88eb624d |
 | src/replay/index.vibe | [ARG] | Replay consumes foreign execution data. Bound frame depth and payload sizes at ingestion. | 34487159ee9a0eb5b3328a4d9bd80965eaa9d95fcfe54d28f00b7e5e015b1e76 |
 | src/replay/keccak.ts | [TEST] | optional-peers.test.ts verifies lazy @tevm/voltaire loading and missing-peer failure reporting. | 1e8eed9878d439760c6d17cc92869826ffbcf44bc3d3fe55a67f43670850429a |

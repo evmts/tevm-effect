@@ -44,7 +44,8 @@ export interface TopCallInput {
 }
 
 module utf8Bridge {
-  const dec = new TextDecoder("utf-8", { fatal: false })
+  // Solidity strings are payloads. A leading U+FEFF belongs to the revert reason.
+  const dec = new TextDecoder("utf-8", { fatal: false, ignoreBOM: true })
 
   /** @throws {never} */
   export function decodeUtf8Lossy(bytes: Uint8Array): string {

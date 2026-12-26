@@ -89,7 +89,7 @@ export function utf8ToHex(text: string): Hex {
   return out as Hex
 }
 
-/** Decode 0x-prefixed Hex into UTF-8 string using platform-agnostic TextDecoder. */
+/** Decode a UTF-8 payload, preserving a leading U+FEFF as part of the string. */
 export effect function hexToUtf8(hex: Hex): string!CodecError {
   const body = hex.startsWith("0x") ? hex.slice(2) : hex
   if (body.length % 2 !== 0 || !/^[0-9a-fA-F]*$/.test(body)) {
@@ -103,7 +103,7 @@ export effect function hexToUtf8(hex: Hex): string!CodecError {
     bytes[i] = Number.parseInt(body.slice(i * 2, i * 2 + 2), 16)
   }
   return try Effect.try({
-    try: () => new TextDecoder("utf-8", { fatal: true }).decode(bytes),
+    try: () => new TextDecoder("utf-8", { fatal: true, ignoreBOM: true }).decode(bytes),
     catch: (cause) =>
       new CodecError({
         operation: "hexToUtf8",

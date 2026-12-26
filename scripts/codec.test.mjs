@@ -1,7 +1,8 @@
+import { decodeErrorStringRevert } from '@tevm/effect/replay'
 import { VoltaireAbiCodecLive } from "@tevm/effect/voltaire"
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { AbiCodec, AbiCodecZevm, testTransport, readContract, writeContract } from '@tevm/effect'
+import { AbiCodec, AbiCodecZevm, testTransport, readContract, writeContract, hexToUtf8, utf8ToHex } from '@tevm/effect'
 import { Effect, Layer } from 'effect'
 
 const word = n => n.toString(16).padStart(64, '0')
@@ -148,4 +149,27 @@ test('explicit nested tuple array signatures preserve dimensions', async () => {
   const decode = name => run(codec => codec.decodeFunctionResult([fn, numeric], name, '0x' + word(1)))
   assert.equal((await decode('pick((uint256,(bool))[][2])')).value, true)
   assert.equal((await decode('pick((uint256,(bool))[])')).error?._tag, 'CodecError')
+})
+
+for (const value of ['', '\uFEFF', '\uFEFF\uFEFF', '\uFEFFa\0🦊', 'a\uFEFFb']) {
+  const hex = Buffer.from(value).toString('hex')
+  test('hex preserves UTF-8 payload 0x' + hex, async () => {
+    assert.equal(utf8ToHex(value), '0x' + hex)
+    assert.equal(await Effect.runPromise(hexToUtf8('0x' + hex)), value)
+  })
+  test('Error(string) preserves UTF-8 payload 0x' + hex, () => {
+    assert.equal(decodeErrorStringRevert(revertData(hex)), value)
+  })
+}
+
+function revertData(hex) {
+  const body = hex.padEnd(Math.ceil(hex.length / 64) * 64, '0')
+  return Buffer.from('08c379a0' + word(32) + word(hex.length / 2) + body, 'hex')
+}
+
+test('invalid UTF-8 after a leading mark stays strict for hex and lossy for replay', async () => {
+  const bad = 'efbbbfff'
+  const error = await Effect.runPromise(Effect.flip(hexToUtf8('0x' + bad)))
+  assert.equal(error._tag, 'CodecError')
+  assert.equal(decodeErrorStringRevert(revertData(bad)), '\uFEFF\uFFFD')
 })

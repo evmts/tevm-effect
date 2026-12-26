@@ -69,10 +69,13 @@ describe("Property-based encoding & RPC error laws", () => {
       const scalars = codepoints.map((cp) => (cp >= 0xd800 && cp <= 0xdfff ? cp - 0xd800 : cp))
       const text = try Effect.try(() => String.fromCodePoint(...scalars))
       const hex = utf8ToHex(text)
+      const marked = "\uFEFF" + text
+      const decodedMarked = try hexToUtf8(utf8ToHex(marked))
       const decoded = try hexToUtf8(hex)
       try Effect.try(() => {
         assert.match(hex, /^0x([0-9a-f]{2})*$/)
         assert.strictEqual(decoded, text)
+        assert.strictEqual(decodedMarked, marked)
       })
     },
   )
