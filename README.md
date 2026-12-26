@@ -159,7 +159,7 @@ const program = Effect.scoped(
 - `logStream` — chunked historical backfill and live watching
 - `contractEventStream` — decoded event stream via injected `AbiCodec`
 - `receiptStream` — concurrent receipt resolution
-- `accountBalanceStream` — reactive balance watcher deduplicated via `Stream.changesWith`
+- `accountBalanceStream` — reads the balance at each emitted block number and skips consecutive equal balances
 - `stateAccountStream` — stream over all accounts in `zevm_dumpState`
 - `Evm.events` & `SubscriptionManager.notifications` — live `PubSub`-backed streams
 
@@ -239,6 +239,12 @@ export effect function main() {
 transaction count stops at the first gap. Higher nonces wait for the missing transactions.
 Mining rechecks balances and nonces before assigning receipt indexes. The test backend
 reports synthetic gas and deducts only the transferred value.
+
+Historical `eth_getBalance` uses per-address changes. Direct edits affect the current
+head and become historical when the next block is mined. Reverting discards the
+abandoned branch. Unknown heights return an error. Other account fields still use
+current state. To backfill balances on a remote node, use a peer that retains the
+requested historical state.
 
 Snapshots capture pending transactions, accounts, history, mining mode and block settings.
 Reset restores the original chain ID and funded genesis, clears pending work and history,

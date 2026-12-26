@@ -7,6 +7,7 @@
 import { ZevmBindingError } from "../errors.vibe"
 import { parseJson, stringifyJson, toQuantityHex, utf8ToHex, hexToUtf8 } from "../hex.vibe"
 import { admit, pendingNonce, queuedCount, settle } from "./transaction-pool.vibe"
+import { balanceHistory } from "./balance-history.vibe"
 import { queryLogs } from "./logs.vibe"
 import { parseHexToBigInt, safeBigInt } from "./math.ts"
 import {
@@ -191,6 +192,7 @@ export const ZevmBackendMemory = Layer.succeed(ZevmBackend, {
       })
     }
 
+    const balances = balanceHistory(accounts)
     let blocks: BlockObject<true>[] = [
       makeBlock(0n, ZERO_HASH, timestamp, coinbase, blockGasLimit, []),
     ]
@@ -228,6 +230,7 @@ export const ZevmBackendMemory = Layer.succeed(ZevmBackend, {
       accounts.clear()
       for (const [k, v] of cloneAccounts(snap.accounts).entries()) accounts.set(k, v)
       blocks = [...snap.blocks]
+      balances.rewind(blocks.length - 1)
       timestamp = snap.timestamp
       timeOffset = snap.timeOffset
       receipts.clear()
@@ -280,6 +283,7 @@ export const ZevmBackendMemory = Layer.succeed(ZevmBackend, {
         timeOffset = 0n
       }
 
+      balances.seal(blocks.length - 1)
       const settled = settle(pending, getOrCreateAccount, (tx) => tx.to ?? createdAddress(tx))
       const toInclude = settled.included
       pending = settled.queued
@@ -290,6 +294,8 @@ export const ZevmBackendMemory = Layer.succeed(ZevmBackend, {
       for (let idx = 0; idx < toInclude.length; idx++) {
         const ptx = toInclude[idx]
         const contractAddress = ptx.to === null ? createdAddress(ptx) : null
+        balances.mark(ptx.from)
+        balances.mark(ptx.to ?? createdAddress(ptx))
         if (contractAddress !== null) getOrCreateAccount(contractAddress).code = ptx.input
 
         const txObj: TransactionObject = {
@@ -368,17 +374,19 @@ export const ZevmBackendMemory = Layer.succeed(ZevmBackend, {
       return num
     }
 
-    effect function dispatchSingle(req: {
-      readonly id?: string | number | null
-      readonly method?: unknown
-      readonly params?: unknown
-    }): unknown!never {
-      const id = req.id
-      if (typeof req.method !== "string") {
+    effect function dispatchSingle(req: unknown): unknown!never {
+      if (typeof req !== "object" || req === null || Array.isArray(req)) {
+        return { jsonrpc: "2.0", id: null, error: { code: -32600, message: "Invalid Request" } }
+      }
+      const id = "id" in req ? req.id : undefined
+      if (id !== undefined && id !== null && typeof id !== "number" && typeof id !== "string") {
+        return { jsonrpc: "2.0", id: null, error: { code: -32600, message: "Invalid Request" } }
+      }
+      if (!("jsonrpc" in req) || req.jsonrpc !== "2.0" || !("method" in req) || typeof req.method !== "string") {
         return { jsonrpc: "2.0", id: id ?? null, error: { code: -32600, message: "Invalid Request" } }
       }
       const method = req.method
-      const params = Array.isArray(req.params) ? req.params : []
+      const params = "params" in req && Array.isArray(req.params) ? req.params : []
 
       function ok(result: unknown) {
         if (id === undefined) return null
@@ -389,6 +397,7 @@ export const ZevmBackendMemory = Layer.succeed(ZevmBackend, {
         return { jsonrpc: "2.0", id, error: { code, message } }
       }
 
+      if ("params" in req && !Array.isArray(req.params)) return fail(-32602, "Expected positional parameters")
       if (method === "eth_chainId") return ok(toQuantityHex(chainId))
       if (method === "net_version") return ok(String(chainId))
       if (method === "web3_clientVersion") return ok("zevm-memory/0.1.0")
@@ -409,8 +418,10 @@ export const ZevmBackendMemory = Layer.succeed(ZevmBackend, {
 
       if (method === "eth_getBalance") {
         const addr = String(params[0] ?? "").toLowerCase()
-        const acc = accounts.get(addr)
-        return ok(toQuantityHex(acc?.balance ?? 0n))
+        const height = resolveBlockIndex(params[1])
+        if (height === null) return fail(-32000, "Unknown block")
+        const value = height === blocks.length - 1 ? accounts.get(addr)?.balance ?? 0n : balances.read(addr, height)
+        return ok(toQuantityHex(value))
       }
       if (method === "eth_getCode") {
         const addr = String(params[0] ?? "").toLowerCase()
@@ -538,11 +549,13 @@ export const ZevmBackendMemory = Layer.succeed(ZevmBackend, {
         || method === "zevm_deal" || method === "anvil_deal"
       ) {
         const acc = getOrCreateAccount(String(params[0] ?? ""))
+        balances.mark(String(params[0] ?? ""))
         acc.balance = parseHexBigInt(params[1], 0n)
         return ok(true)
       }
       if (method === "zevm_addBalance" || method === "anvil_addBalance") {
         const acc = getOrCreateAccount(String(params[0] ?? ""))
+        balances.mark(String(params[0] ?? ""))
         acc.balance = acc.balance + parseHexBigInt(params[1], 0n)
         return ok(true)
       }
@@ -681,12 +694,14 @@ export const ZevmBackendMemory = Layer.succeed(ZevmBackend, {
           return fail(-32602, "Invalid state blob")
         }
         const stateDump = parsed as StateDump
+        for (const addr of accounts.keys()) balances.mark(addr)
         accounts.clear()
         for (const [addr, wire] of Object.entries(stateDump.accounts)) {
           const storage = new Map<string, Bytes32>()
           for (const [sk, sv] of Object.entries(wire.storage)) {
             storage.set(sk.toLowerCase(), sv)
           }
+          balances.mark(addr)
           accounts.set(addr.toLowerCase(), {
             balance: parseHexBigInt(wire.balance, 0n),
             nonce: parseHexBigInt(wire.nonce, 0n),
@@ -764,7 +779,7 @@ export const ZevmBackendMemory = Layer.succeed(ZevmBackend, {
           }
           const responses: unknown[] = []
           for (const item of parsed) {
-            const res = try dispatchSingle(item as { id?: string | number | null; method?: unknown; params?: unknown })
+            const res = try dispatchSingle(item)
             if (res !== null) responses.push(res)
           }
           if (responses.length === 0) return null
@@ -772,9 +787,7 @@ export const ZevmBackendMemory = Layer.succeed(ZevmBackend, {
             throw new ZevmBindingError({ reason: e.message, cause: e })
           }
         }
-        const single = try dispatchSingle(
-          parsed as { id?: string | number | null; method?: unknown; params?: unknown },
-        )
+        const single = try dispatchSingle(parsed)
         if (single === null) return null
         return (stringifyJson(single)) catch effect (e) => {
           throw new ZevmBindingError({ reason: e.message, cause: e })

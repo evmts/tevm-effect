@@ -1,8 +1,8 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { AnvilCommon, Evm, EvmLive, HttpTransport, Transport, ZevmBackend } from '@tevm/effect'
+import { accountBalanceStream, testTransport, AnvilCommon, Evm, EvmLive, HttpTransport, Transport, ZevmBackend } from '@tevm/effect'
 import { toVoltaireTransport } from '@tevm/effect/voltaire'
-import { Effect, Layer } from 'effect'
+import { Effect, Layer, Stream } from 'effect'
 import { FetchHttpClient } from 'effect/http'
 
 // Exercise the public layers after compilation. Effect defects must fail the test,
@@ -127,3 +127,23 @@ for (const name of ['engine', 'voltaire']) {
     assert.deepEqual(await run(program, name === 'engine' ? engine(reply) : http(reply)), { result: 120 })
   })
 }
+
+test('balance backfill pins every read and deduplicates consecutive equal values', async () => {
+  const selectors = []
+  const values = { '0x0': '0x1', '0x1': '0x3', '0x2': '0x3', '0x3': '0x1', latest: '0x9' }
+  const transport = testTransport((method, params) => Effect.sync(() => {
+    if (method === 'eth_blockNumber') return '0x3'
+    if (method === 'eth_getBlockByNumber') return { number: params[0] }
+    assert.equal(method, 'eth_getBalance')
+    selectors.push(params[1])
+    return values[params[1]]
+  }))
+  const stream = accountBalanceStream('0x' + '12'.repeat(20), { fromBlock: 0n, toBlock: 3n })
+  const { result } = await run(Stream.runCollect(stream), transport)
+  assert.deepEqual(selectors, ['0x0', '0x1', '0x2', '0x3'])
+  assert.deepEqual(result, [
+    { blockNumber: 0n, balance: 1n },
+    { blockNumber: 1n, balance: 3n },
+    { blockNumber: 3n, balance: 1n },
+  ])
+})

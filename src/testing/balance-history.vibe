@@ -1,0 +1,53 @@
+// The head is editable until its child is mined. Seal only the accounts touched
+// at that height. Empty blocks need no additional checkpoints.
+interface Checkpoint {
+  readonly height: number
+  readonly balance: bigint
+}
+
+export function balanceHistory(accounts: ReadonlyMap<string, { readonly balance: bigint }>) {
+  const history = new Map<string, Checkpoint[]>()
+  const dirty = new Set(accounts.keys())
+
+  function mark(address: string) {
+    dirty.add(address.toLowerCase())
+  }
+
+  function seal(height: number) {
+    for (const key of dirty) {
+      const balance = accounts.get(key)?.balance ?? 0n
+      const entries = history.get(key) ?? []
+      if ((entries.at(-1)?.balance ?? 0n) === balance) continue
+      entries.push({ height, balance })
+      history.set(key, entries)
+    }
+    dirty.clear()
+  }
+
+  function read(key: string, height: number): bigint {
+    const entries = history.get(key)
+    if (entries === undefined) return 0n
+    let lo = 0
+    let hi = entries.length
+    while (lo < hi) {
+      const mid = Math.floor((lo + hi) / 2)
+      if (entries[mid].height <= height) lo = mid + 1
+      else hi = mid
+    }
+    return lo === 0 ? 0n : entries[lo - 1].balance
+  }
+
+  // Only ancestors can be restored. Discard the archived copy of the restored
+  // head too, since direct edits may have occurred after the snapshot.
+  function rewind(height: number) {
+    dirty.clear()
+    for (const [key, entries] of history) {
+      while (entries.length > 0 && entries[entries.length - 1].height >= height) entries.pop()
+      if (entries.length === 0) history.delete(key)
+      else dirty.add(key)
+    }
+    for (const key of accounts.keys()) dirty.add(key)
+  }
+
+  return { mark, seal, read, rewind }
+}

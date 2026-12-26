@@ -20,7 +20,10 @@ function scenario(title, check) {
       if (response.error) throw Object.assign(new Error(response.error.message), response.error)
       return response.result
     }
-    yield* Effect.promise(() => check(rpc)).pipe(Effect.ensuring(node.close()))
+    async function raw(item) {
+      return JSON.parse(await Effect.runPromise(node.rpc(JSON.stringify(item))))
+    }
+    yield* Effect.promise(() => check(rpc, raw)).pipe(Effect.ensuring(node.close()))
   }).pipe(Effect.scoped, Effect.provide(ZevmBackendMemory))))
 }
 
@@ -231,4 +234,104 @@ scenario("nested rollback discards descendant ids, account edits and mined histo
   assert.equal(await rpc("eth_getTransactionReceipt", hash), null)
   assert.deepEqual(await rpc("eth_getLogs", { fromBlock: "earliest" }), [])
   assert.equal(await rpc("evm_revert", inner), false)
+})
+
+// Wire-level checks include invalid members, ordinary calls and notifications in one batch.
+const invalid = { jsonrpc: "2.0", id: null, error: { code: -32600, message: "Invalid Request" } }
+const mine = { jsonrpc: "2.0", method: "evm_mine" }
+for (const [label, item] of Object.entries({
+  null: null,
+  boolean: false,
+  number: 0,
+  string: "read",
+  "missing version": { method: "evm_mine" },
+  "wrong version": { ...mine, jsonrpc: "1.0" },
+  "array id": { ...mine, id: [] },
+  "non-string method": { ...mine, method: 1 },
+})) {
+  scenario("invalid " + label + " never mines a block", async (rpc, raw) => {
+    assert.deepEqual(await raw(item), invalid)
+    assert.equal(await rpc("eth_blockNumber"), "0x0")
+  })
+}
+
+scenario("mixed batches isolate invalid members without losing valid neighbors", async (rpc, raw) => {
+  const height = { jsonrpc: "2.0", method: "eth_blockNumber" }
+  const responses = await raw([{ ...height, id: "left" }, null, mine, [], { ...height, id: null }])
+  assert.deepEqual(responses, [
+    { jsonrpc: "2.0", id: "left", result: "0x0" }, invalid, invalid,
+    { jsonrpc: "2.0", id: null, result: "0x1" },
+  ])
+  assert.equal(await rpc("eth_blockNumber"), "0x1")
+})
+
+scenario("a transfer preserves both parent balances and creates a new recipient at its height", async rpc => {
+  const target = "0x" + "11".repeat(20)
+  const before = BigInt(await rpc("eth_getBalance", from))
+  await rpc("eth_sendTransaction", { ...transfer, to: target })
+  assert.equal(BigInt(await rpc("eth_getBalance", from, "earliest")), before)
+  assert.equal(BigInt(await rpc("eth_getBalance", from, "0x1")), before - 2n)
+  assert.equal(await rpc("eth_getBalance", target, "0x0"), "0x0")
+  assert.equal(await rpc("eth_getBalance", target, "latest"), "0x2")
+})
+
+scenario("rollback discards old balance history before reusing a height", async rpc => {
+  await rpc("zevm_setBalance", from, "0x9")
+  await rpc("evm_mine")
+  const snap = await rpc("evm_snapshot")
+  await rpc("zevm_setBalance", from, "0x7")
+  await rpc("evm_mine", "0x2")
+  await rpc("evm_revert", snap)
+  await rpc("evm_mine", "0x2")
+  await rpc("zevm_addBalance", from, "0x1")
+  for (const block of ["0x0", "0x1", "0x2"]) assert.equal(await rpc("eth_getBalance", from, block), "0x9")
+  assert.equal(await rpc("eth_getBalance", from, "0x3"), "0xa")
+})
+
+scenario("a state load replaces balances at the head without rewriting its parent", async rpc => {
+  await rpc("zevm_setBalance", from, "0x5")
+  const dump = await rpc("zevm_dumpState")
+  await rpc("zevm_setBalance", from, "0x6")
+  const removed = "0x" + "22".repeat(20)
+  await rpc("zevm_setBalance", removed, "0xf")
+  await rpc("evm_mine")
+  await rpc("zevm_loadState", dump)
+  await rpc("evm_mine")
+  assert.equal(await rpc("eth_getBalance", from, "0x0"), "0x6")
+  assert.equal(await rpc("eth_getBalance", from, "0x1"), "0x5")
+  assert.equal(await rpc("eth_getBalance", removed, "0x0"), "0xf")
+  assert.equal(await rpc("eth_getBalance", removed, "0x1"), "0x0")
+})
+
+scenario("reset drops archived balances and future heights cannot return latest", async rpc => {
+  const before = await rpc("eth_getBalance", from)
+  await rpc("zevm_setBalance", from, "0x1")
+  await rpc("evm_mine")
+  await rpc("zevm_reset")
+  await rpc("evm_mine")
+  assert.equal(await rpc("eth_getBalance", from, "earliest"), before)
+  await assert.rejects(rpc("eth_getBalance", from, "0x2"), { code: -32000 })
+})
+
+scenario("deterministic balance edits match the independent history at every height", async rpc => {
+  const expected = []
+  let balance = 1n
+  await rpc("zevm_setBalance", from, "0x1")
+  for (let i = 0; i < 128; i++) {
+    if (i % 3) {
+      balance += BigInt(i * 7)
+      await rpc("zevm_addBalance", from, "0x" + (i * 7).toString(16))
+    }
+    expected.push(balance)
+    await rpc("evm_mine")
+  }
+  for (let i = 127; i >= 0; i--) {
+    assert.equal(BigInt(await rpc("eth_getBalance", from, "0x" + i.toString(16))), expected[i])
+  }
+})
+
+scenario("invalid positional parameters cannot trigger mining", async (rpc, raw) => {
+  assert.equal((await raw({ ...mine, id: 1, params: "bad" })).error.code, -32602)
+  assert.equal(await raw({ ...mine, params: null }), null)
+  assert.equal(await rpc("eth_blockNumber"), "0x0")
 })

@@ -194,7 +194,7 @@ export function accountBalanceStream(
   })
     |> Stream.mapEffect(%, effect (block) => {
       const blockNumber = try parseQuantityHex(block.number)
-      const balance = try getBalance(address, "latest")
+      const balance = try getBalance(address, blockNumber)
       return { blockNumber, balance }
     })
     |> Stream.changesWith(%, (a, b) => a.balance === b.balance)

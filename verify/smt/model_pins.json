@@ -3,7 +3,7 @@
   "src/platform/node.vibe": "f29553703c562f4f95f4f410e373f13a06980cbff3296feecfa9dcbd1562434e",
   "src/platform/wasm.vibe": "1918264d5eba56ffea8995cc1173ac743fd57f0e83cbbb4c785442d958ffc067",
   "src/replay/op-stack.vibe": "491a6941fc2912dce3bc9aa261c742ab1e1705436d493b37cf306989d5cafd23",
-  "src/testing/memory-backend.vibe": "20c22b2928b83a9cc42e562349216d29c981e2093a95ba9dabb85336ffb2e160",
+  "src/testing/memory-backend.vibe": "af6c003f392abdbce435f276159a0f733442c5ec6d6e197192acc95220c96db7",
   "src/testing/transaction-pool.vibe": "7c341490c79971690a28255fa1042bbc5e4f7b15e620239aa4f93f0e2a4689cc",
   "verify/smt/proofs/close.smt2": "b833921ed0d234ceec66df3aae06b0e0318cf68a60f01a66d623d33ed7417c3a",
   "verify/smt/proofs/fee.smt2": "8ff227fbf0f5ce10342a475890ed221b97a5c02386eb3806c015c2b1934e48cf",
