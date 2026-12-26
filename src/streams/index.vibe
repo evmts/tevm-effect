@@ -51,9 +51,9 @@ export function blockStream<TFull extends boolean = false>(
       const target = options.toBlock !== undefined && options.toBlock < head ? options.toBlock : head
       while (cursor <= target) {
         const block = try getBlockByNumber<TFull>(cursor, fullTx)
-        if (block !== null) {
-          yield block
-        }
+        // A node may advertise its head before it serves the block. Retry this height on the next poll.
+        if (block === null) break
+        yield block
         cursor = cursor + 1n
       }
       if (options.toBlock !== undefined && cursor > options.toBlock) {

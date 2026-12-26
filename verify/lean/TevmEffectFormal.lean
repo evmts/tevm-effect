@@ -499,4 +499,23 @@ theorem fresh_miss_cached (current result : Nat) :
     fillCache current current none result = some result := by
   simp [fillCache]
 
+/-- Next height after a series of RPC replies, where false denotes a missing block. -/
+def nextHeight (height : Nat) : List Bool → Nat
+  | [] => height
+  | false :: rest => nextHeight height rest
+  | true :: rest => nextHeight (height + 1) rest
+
+theorem cursor_follows_deliveries (height : Nat) (replies : List Bool) :
+    nextHeight height replies = height + replies.count true := by
+  induction replies generalizing height with
+  | nil => simp [nextHeight]
+  | cons available rest ih =>
+    cases available <;> simp [nextHeight, ih] <;> omega
+
+theorem missing_final_height_stays_pending (height misses : Nat) :
+    nextHeight height (List.replicate misses false) = height := by
+  induction misses with
+  | zero => rfl
+  | succ n ih => simpa [List.replicate_succ, nextHeight] using ih
+
 end TevmEffectFormal

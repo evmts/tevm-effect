@@ -171,7 +171,11 @@ const program = Effect.scoped(
 
 ## Effect Streams
 
-- `blockStream` — historical backfill and live watching (`TestClock`-friendly, backpressure-aware)
+- `blockStream` — historical backfill and live watching (`TestClock`-friendly, backpressure-aware).
+  If the provider reports a height but returns `null` for its block, both `blockStream` and
+  `Evm.watchBlocks` wait for the next poll and retry that height before delivering later blocks.
+  A permanently unavailable height can stall even a bounded backfill. Use a timeout or interrupt
+  the consuming fiber to stop waiting. RPC failures still propagate.
 - `transactionStream` — flat stream of `TransactionObject` values across blocks
 - `logStream` — chunked historical backfill and live watching
 - `contractEventStream` — decoded event stream via injected `AbiCodec`

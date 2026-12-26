@@ -171,12 +171,11 @@ export const EvmLive = Layer.effect(
               toQuantityHex(n),
               false,
             ])
-            if (block !== null) {
-              try PubSub.publish(eventBus, EngineEvent.Block({ block }))
-              yield block
-            }
+            if (block === null) break
+            try PubSub.publish(eventBus, EngineEvent.Block({ block }))
+            lastSeen = n
+            yield block
           }
-          if (head > lastSeen) lastSeen = head
         }
       }
       return streamBlocks()

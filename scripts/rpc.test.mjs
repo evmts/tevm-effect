@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { SubscriptionManager, SubscriptionManagerLive, accountBalanceStream, testTransport, TransportError, withTransportCache, AnvilCommon, Evm, EvmLive, HttpTransport, Transport, ZevmBackend } from '@tevm/effect'
+import { SubscriptionManager, SubscriptionManagerLive, blockStream, transactionStream, accountBalanceStream, testTransport, TransportError, withTransportCache, AnvilCommon, Evm, EvmLive, HttpTransport, Transport, ZevmBackend } from '@tevm/effect'
 import { toVoltaireTransport } from '@tevm/effect/voltaire'
 import { Deferred, Effect, Layer, Stream } from 'effect'
 import { FetchHttpClient } from 'effect/http'
@@ -396,3 +396,71 @@ test('cache evicts the oldest key at capacity', () =>
       assert.equal(count('net_version'), 2)
       assert.equal(count('eth_chainId'), 1)
     }))
+
+// A node can advertise the head before it serves all of its blocks.
+// Advance the head after the gap so even a watcher that skips it will terminate.
+for (const [label, options, heads, expected] of [
+  ['bounded backfill', { fromBlock: 1n, toBlock: 3n }, [3, 4], [1, 2, 3]],
+  ['final height', { fromBlock: 2n, toBlock: 2n }, [2, 2], [2]],
+  ['emitCurrent', { emitCurrent: true, toBlock: 3n }, [2, 3], [2, 3]],
+  ['live tail', { toBlock: 3n }, [1, 3, 4], [2, 3]],
+  ['head regression', { fromBlock: 2n, toBlock: 3n }, [3, 1, 3], [2, 3]],
+]) {
+  test('blockStream retries a transient hole in ' + label, async () => {
+    const trace = []
+    let polls = 0
+    let missing = true
+    const layer = testTransport((method, params) => Effect.sync(() => {
+      if (method === 'eth_blockNumber') {
+        assert.ok(polls < heads.length, 'unexpected poll')
+        return '0x' + heads[polls++]
+      }
+      assert.equal(method, 'eth_getBlockByNumber')
+      trace.push([polls, params[0]])
+      if (params[0] === '0x2' && missing) {
+        missing = false
+        return null
+      }
+      return { number: params[0] }
+    }))
+    const { result } = await run(Stream.runCollect(blockStream({ ...options, pollInterval: 1 })), layer)
+    assert.deepEqual(result.map(b => Number(b.number)), expected)
+    const retry = trace.filter(([, n]) => n === '0x2')
+    assert.equal(retry.length, 2)
+    assert.equal(retry[1][0], heads.length)
+    assert.ok(retry[0][0] < retry[1][0], 'retry must wait for the next poll')
+  })
+}
+
+test('transactionStream preserves full transactions across two missing responses', async () => {
+  let reads = 0
+  const layer = testTransport((method, params) => Effect.sync(() => {
+    if (method === 'eth_blockNumber') return '0x2'
+    assert.deepEqual(params, [params[0], true])
+    if (params[0] === '0x1' && ++reads <= 2) return null
+    return { number: params[0], transactions: [{ blockNumber: params[0] }] }
+  }))
+  const stream = transactionStream({ fromBlock: 1n, toBlock: 2n, pollInterval: 1 })
+  assert.deepEqual(await run(Stream.runCollect(stream), layer), {
+    result: [{ blockNumber: '0x1' }, { blockNumber: '0x2' }],
+  })
+})
+
+test('Evm.watchBlocks stops at a gap without replaying the delivered prefix', async () => {
+  const reads = []
+  const heads = ['0x0', '0x3', '0x4']
+  const layer = engine(q => {
+    if (q.method === 'eth_blockNumber') {
+      assert.ok(heads.length, 'unexpected poll')
+      return ok(q, heads.shift())
+    }
+    assert.equal(q.method, 'eth_getBlockByNumber')
+    const number = q.params[0]
+    reads.push(number)
+    return ok(q, reads.length === 2 ? null : { number })
+  })
+  const program = Effect.flatMap(Evm, evm => Stream.runCollect(Stream.take(evm.watchBlocks(1), 3)))
+  const { result } = await run(program, layer)
+  assert.deepEqual(result.map(b => b.number), ['0x1', '0x2', '0x3'])
+  assert.deepEqual(reads.slice(0, 4), ['0x1', '0x2', '0x2', '0x3'])
+})
