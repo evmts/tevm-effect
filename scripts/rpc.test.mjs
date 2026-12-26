@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { SubscriptionManager, SubscriptionManagerLive, blockStream, transactionStream, accountBalanceStream, testTransport, TransportError, withTransportCache, AnvilCommon, Evm, EvmLive, HttpTransport, Transport, ZevmBackend } from '@tevm/effect'
+import { Common, makeCommonLayer, withFork, SubscriptionManager, SubscriptionManagerLive, blockStream, transactionStream, accountBalanceStream, testTransport, TransportError, withTransportCache, AnvilCommon, Evm, EvmLive, HttpTransport, Transport, ZevmBackend } from '@tevm/effect'
 import { toVoltaireTransport } from '@tevm/effect/voltaire'
 import { Deferred, Effect, Layer, Stream } from 'effect'
 import { FetchHttpClient } from 'effect/http'
@@ -464,3 +464,31 @@ test('Evm.watchBlocks stops at a gap without replaying the delivered prefix', as
   assert.deepEqual(result.map(b => b.number), ['0x1', '0x2', '0x3'])
   assert.deepEqual(reads.slice(0, 4), ['0x1', '0x2', '0x2', '0x3'])
 })
+
+const endpoints = [
+  ['empty host', 'https://', false],
+  ['empty authority', 'http:///rpc', false],
+  ['invalid host', 'https://bad host', false],
+  ['invalid port', 'https://rpc.example:65536/node', false],
+  ['malformed IPv6', 'http://[::1', false],
+  ['non-HTTP scheme', 'wss://rpc.invalid', false],
+  ['uppercase scheme', 'HTTPS://rpc.example', true],
+  ['IPv6 loopback', 'http://[::1]:8545', true],
+  ['path and query', 'https://rpc.example/path%20with%20spaces?network=1', true],
+  ['local RPC', 'http://localhost:8545', true],
+]
+for (const [name, layer] of [
+  ['makeCommonLayer', fork => makeCommonLayer({ fork })],
+  ['withFork', fork => Layer.provide(withFork(fork), AnvilCommon)],
+]) {
+  for (const [label, url, valid] of endpoints) {
+    test(name + ' validates fork.url with ' + label, async () => {
+      const fork = { url, blockNumber: 0n }
+      const result = await Effect.runPromise(Effect.match(Effect.provide(Common, layer(fork)), {
+        onFailure: error => [error._tag, error.field],
+        onSuccess: common => common.fork,
+      }))
+      assert.deepEqual(result, valid ? fork : ['InvalidConfigError', 'fork.url'])
+    })
+  }
+}

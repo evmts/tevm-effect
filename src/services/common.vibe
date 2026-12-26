@@ -53,7 +53,10 @@ export effect function validateChainSpec(spec: ChainSpec): ChainSpec!InvalidConf
     }
   }
   if (spec.fork !== undefined) {
-    if (spec.fork.url.length === 0 || (!spec.fork.url.startsWith("http://") && !spec.fork.url.startsWith("https://"))) {
+    // The URL parser can repair an empty authority (such as http:///rpc).
+    // Require a host after the scheme before checking the full URL.
+    const url = spec.fork.url
+    if (!/^https?:\/\/[^/\\?#\s]/i.test(url) || !URL.canParse(url)) {
       throw new InvalidConfigError({
         field: "fork.url",
         value: spec.fork.url,
