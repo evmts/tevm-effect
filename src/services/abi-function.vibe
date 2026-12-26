@@ -1,0 +1,51 @@
+import { CodecError } from "../errors.vibe"
+import type { Abi, AbiItem } from "../types.vibe"
+
+interface Parameter {
+  readonly type: string
+  readonly components?: readonly Parameter[]
+}
+
+type Selected = AbiItem & {
+  readonly type: "function"
+  readonly name: string
+  readonly inputs?: readonly Parameter[]
+  readonly outputs?: readonly Parameter[]
+}
+
+function parameterType(input: Parameter): string {
+  if (input.type.startsWith("tuple") && input.components) {
+    return "(" + input.components.map(parameterType).join(",") + ")" + input.type.slice(5)
+  }
+  return input.type
+}
+
+// Accept signatures using canonical JSON ABI types. Never infer an overload
+// from JavaScript values, which may fit multiple Solidity types.
+export effect function selectFunction(
+  abi: Abi,
+  name: string,
+  operation: string,
+  argumentCount?: number,
+): Selected!CodecError {
+  let found: Selected | undefined
+  const explicit = name.includes("(")
+  for (const item of abi) {
+    if (item?.type !== "function" || typeof item.name !== "string") continue
+    const fn = item as Selected
+    const inputs = fn.inputs ?? []
+    if (explicit) {
+      if (name !== fn.name + "(" + inputs.map(parameterType).join(",") + ")") continue
+    } else if (name !== fn.name) continue
+    if (argumentCount !== undefined && inputs.length !== argumentCount) continue
+    if (found !== undefined) {
+      throw new CodecError({ operation, message: `Ambiguous function "${name}". Specify a full ABI signature.` })
+    }
+    found = fn
+  }
+  if (found === undefined) {
+    const suffix = argumentCount === undefined ? "" : ` with ${argumentCount} arguments`
+    throw new CodecError({ operation, message: `Function "${name}" not found in ABI${suffix}` })
+  }
+  return found
+}

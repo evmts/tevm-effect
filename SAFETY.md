@@ -9,7 +9,7 @@ hashes detect changes but cannot establish correspondence with a model.
 
 | Module | Tier | Evidence or review obligation | SHA-256 |
 | --- | --- | --- | --- |
-| src/actions/contract.vibe | [ARG] | RPC callers supply parameters and trust transport result types. Validate untrusted peers before using results. | bb9bcd38c66a2f3e53c54a09757a527cf36face993779cc1a9c13c1fca3bb258 |
+| src/actions/contract.vibe | [ARG] | RPC callers supply parameters and trust transport result types. Validate untrusted peers before using results. | 371b2bdac95a20b6b854aa1abef602dbf0038b365010ea62cf06ed28be9241e6 |
 | src/actions/debug.vibe | [ARG] | RPC callers supply parameters and trust transport result types. Validate untrusted peers before using results. | 99cedf2db3f71cc4c6834fa7f007f03f68cb26bb7f5568821de54d21928ac87c |
 | src/actions/engine.vibe | [ARG] | RPC callers supply parameters and trust transport result types. Validate untrusted peers before using results. | bc4d00750f7deab34956944902510181dde3c9bfbc95e9859060872ae2d56798 |
 | src/actions/eth.vibe | [ARG] | RPC callers supply parameters and trust transport result types. Validate untrusted peers before using results. | b4b04ba9d86ed7c7344b92fb518935df4e2bd1a6b59bc9f30633689faf69da9d |
@@ -35,7 +35,8 @@ hashes detect changes but cannot establish correspondence with a model.
 | src/server/http.vibe | [TEST] | http.test.vibe covers JSON-RPC dispatch and opt-in CORS headers. Deploy behind access controls and request size limits. | 2339a52b11b4d2fcbb4ff09d15e5e89a94f9437bc0633bd85632c88b1492f5bf |
 | src/server/subscriptions.vibe | [TEST] | Initial and late polling failures retire IDs independently. phase2.test.vibe checks recovery and rpc.test.mjs checks single cancellation and scoped cleanup. | e92f9f28c17ab033f24e1f35c6f0acc0cf6a8cd9cb61902353537d5ef31c5fa8 |
 | src/services/backend.vibe | [ARG] | Review injected configuration and service ownership. Keep state scoped and propagate typed failures. | 7fb61e39f6591a0e3a7fcc4359b38877127f6d821b766d09aba2f61a24b4f582 |
-| src/services/codec.vibe | [FUZZ] | Generated unsigned round trips and overflow rejection at every supported width in properties.test.vibe. Static log shapes and typed failures checked in scripts/codec.test.mjs. | 837ddf62a9585b92f2c60e087f0ae569e171ad04328a8751a159b431eeb2577b |
+| src/services/abi-function.vibe | [TEST] | scripts/codec.test.mjs checks overload selection, signature matching and ambiguity on both built-in codecs. | aefc81d26c689b89f170a30d9ce5accf7c492d01e17d17221bad99984469e9c8 |
+| src/services/codec.vibe | [FUZZ] | Generated unsigned round trips and overflow rejection at every supported width in properties.test.vibe. Static log shapes and typed failures checked in scripts/codec.test.mjs. | d4db033e7aa2fee6ad9927363250f87a770556dafc4ef7399fc983acff48f70f |
 | src/services/common.vibe | [ARG] | Review injected configuration and service ownership. Keep state scoped and propagate typed failures. | c7b726dabfa289416333b45c61143ba67b4cc01df27218c3cab6b2012ec2cc68 |
 | src/services/config.vibe | [ARG] | Review injected configuration and service ownership. Keep state scoped and propagate typed failures. | a251c6442c021e957a1299ff8eb6fb349d0d834adb231a4045c829b81defe266 |
 | src/services/evm.vibe | [TEST] | services.test.vibe covers serialized RPC. scripts/rpc.test.mjs checks ID matching and typed failures. Closed flag and scope finalizer guard engine lifetime. | efef00c1460d6ca922f5b04f6d9101bf853a8d9968b790ee5856502dfe061e89 |
@@ -52,7 +53,7 @@ hashes detect changes but cannot establish correspondence with a model.
 | src/testing/memory-backend.vibe | [FUZZ] | verify/state.mjs checks cloned balances and snapshot invalidation. scripts/memory.test.mjs covers pending work, invalid batch members, receipt indexes, reset and historical reads. | af6c003f392abdbce435f276159a0f733442c5ec6d6e197192acc95220c96db7 |
 | src/testing/transaction-pool.vibe | [FUZZ] | transaction-pool.test.vibe checks value conservation after balance changes. Settlement rechecks the sender before crediting the recipient. | 7c341490c79971690a28255fa1042bbc5e4f7b15e620239aa4f93f0e2a4689cc |
 | src/types.vibe | [ARG] | Public declarations and exports define trust boundaries. Type assertions cannot validate wire data. | 082163272ef7b028200e01091936d35c7545c1977ec91c5ef751db962d3e0e3a |
-| src/voltaire/index.vibe | [ARG] | scripts/rpc.test.mjs checks reordered batch results. Crypto and codec adapters trust dependency implementations. Never log private key buffers or assume JS zeroization. | 44640789d8251e0f85af82ed90ec70c6eceb9889c31256737e959fb131e4d9b2 |
+| src/voltaire/index.vibe | [ARG] | scripts/rpc.test.mjs checks reordered batch results. Crypto and codec adapters trust dependency implementations. Never log private key buffers or assume JS zeroization. | f695c666e3d636b1502c0cb9d8163d1f26572dfa2316c55ac9d5079323060e08 |
 | src/voltaire/lean-sphincs.ts | [ARG] | Crypto and codec adapters trust dependency implementations. Never log private key buffers or assume JS zeroization. | e63c1b28dc25650e944e657686e8ca0aa356db9b90e870d42b9e2955ab0ca55d |
 | src/voltaire/locate-voltaire-effect.ts | [ARG] | Crypto and codec adapters trust dependency implementations. Never log private key buffers or assume JS zeroization. | 9114622bb622fea66e25e5a4c73c9c9888b44650347d7acfbb80dc8ca38324b8 |
 | src/voltaire/native-pq.ts | [ARG] | Crypto and codec adapters trust dependency implementations. Never log private key buffers or assume JS zeroization. | 6eadd8bbe34e6bfeeb40c3a559ee9e6a67fe37c7d2ff588f4da1c64f033a16be |

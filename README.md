@@ -98,6 +98,12 @@ Core `@tevm/effect`, `@tevm/effect/platform/wasm`, and `@tevm/effect/replay` con
 | `SubscriptionManager` | Platform-agnostic `eth_subscribe` / `eth_unsubscribe` multiplexer | `SubscriptionManagerLive` (`PubSub` + `Stream` + scoped fibers) |
 | Ambient `Context.Reference` | Effect 4 zero-plumbing config | `RpcTimeout`, `RpcTracing`, `BlockPollInterval`, `DefaultGasLimit` (`withRpcTimeout`, `withRpcTracing`, `withBlockPollInterval`, `withDefaultGasLimit`) |
 
+For overloaded functions, `AbiCodecZevm` and `VoltaireAbiCodecLive` match a bare name
+by argument count. If several entries match, pass a canonical signature such as
+`functionName: "pick(uint256)"`. Direct `decodeFunctionResult` calls need the
+signature or a unique input count as the fourth argument. Contract reads and
+simulations pass that count automatically.
+
 The built-in `AbiCodecZevm` checks static words for `address`, `bytes32`, `bool` and unsigned integers
 from `uint8` through `uint256` in steps of 8 bits. Use actual booleans and unsigned values within
 the declared range. Missing event fields, extra topics or data, invalid padding and unsupported

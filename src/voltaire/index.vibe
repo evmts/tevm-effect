@@ -10,6 +10,7 @@
 //   - `SignerLocalVoltaire(privateKey)`: local Secp256k1 `Signer` Layer
 
 import { sendTransaction } from "../actions/eth.vibe"
+import { selectFunction } from "../services/abi-function.vibe"
 import { CodecError, InvalidConfigError, TransportError } from "../errors.vibe"
 import { parseJson, stringifyJson } from "../hex.vibe"
 import { AbiCodec } from "../services/codec.vibe"
@@ -110,8 +111,9 @@ export function formatRevertReason(reason: RevertReason): string {
  */
 export const VoltaireAbiCodecLive = Layer.succeed(AbiCodec, {
   effect encodeFunctionData(abi: Abi, functionName: string, args: readonly unknown[] = []) {
+    const fn = try selectFunction(abi, functionName, "voltaire.encodeFunctionData", args.length)
     return try Effect.try({
-      try: () => voltaireEncodeFunctionData(abi, functionName, args),
+      try: () => voltaireEncodeFunctionData([fn], fn.name, args),
       catch: (cause) =>
         new CodecError({
           operation: "voltaire.encodeFunctionData",
@@ -120,9 +122,10 @@ export const VoltaireAbiCodecLive = Layer.succeed(AbiCodec, {
         }),
     })
   },
-  effect decodeFunctionResult(abi: Abi, functionName: string, data: Hex) {
+  effect decodeFunctionResult(abi: Abi, functionName: string, data: Hex, argumentCount?: number) {
+    const fn = try selectFunction(abi, functionName, "voltaire.decodeFunctionResult", argumentCount)
     return try Effect.try({
-      try: () => voltaireDecodeFunctionResult(abi, functionName, data),
+      try: () => voltaireDecodeFunctionResult([fn], fn.name, data),
       catch: (cause) =>
         new CodecError({
           operation: "voltaire.decodeFunctionResult",

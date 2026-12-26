@@ -1,6 +1,7 @@
+import { VoltaireAbiCodecLive } from "@tevm/effect/voltaire"
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { AbiCodec, AbiCodecZevm, testTransport } from '@tevm/effect'
+import { AbiCodec, AbiCodecZevm, testTransport, readContract, writeContract } from '@tevm/effect'
 import { Effect, Layer } from 'effect'
 
 const word = n => n.toString(16).padStart(64, '0')
@@ -71,4 +72,80 @@ test('all uint sizes accept their exact maximum and reject overflow on both path
 test('unnamed event parameters retain independent positional slots', async () => {
   const { value } = await event([{ type: 'uint8', name: '' }, { type: 'uint8', name: '' }], word(7) + word(9))
   assert.deepEqual(value.args, { 0: 7n, 1: 9n })
+})
+
+const overload = (inputs, output) => ({
+  type: 'function', name: 'pick', stateMutability: 'view',
+  inputs: inputs.map(type => ({ name: '', type })), outputs: [{ name: '', type: output }],
+})
+const empty = overload([], 'bool')
+const numeric = overload(['uint256'], 'uint256')
+const logical = overload(['bool'], 'bool')
+const address = '0x' + '12'.repeat(20)
+
+for (const [name, implementation] of [['static', AbiCodecZevm], ['Voltaire', VoltaireAbiCodecLive]]) {
+  function invoke(abi, functionName, args, simulate = false) {
+    const calls = []
+    const transport = testTransport((method, params) => Effect.sync(() => {
+      if (method === 'web3_sha3') return topic
+      assert.equal(method, 'eth_call')
+      calls.push(params[0].data)
+      return '0x' + word(1)
+    }))
+    const params = { abi, address, functionName, args }
+    const action = simulate ? writeContract({ ...params, addToBlockchain: false }) : readContract(params)
+    return Effect.runPromise(Effect.provide(Effect.match(action, {
+      onFailure: error => ({ error, calls }),
+      onSuccess: result => ({ value: simulate ? result.decoded : result, calls }),
+    }), Layer.provideMerge(implementation, transport)))
+  }
+
+  for (const [order, abi] of [['first', [empty, numeric]], ['last', [numeric, empty]]]) {
+    test(name + ' zero-argument overload ' + order, async () => {
+      const result = await invoke(abi, 'pick')
+      assert.equal(result.value, true)
+      assert.equal(result.calls[0].length, 10)
+    })
+    test(name + ' one-argument overload with zero-argument declaration ' + order, async () => {
+      const result = await invoke(abi, 'pick', [42n])
+      assert.equal(result.value, 1n)
+      assert.equal(result.calls[0].slice(10), word(42))
+    })
+  }
+
+  test(name + ' simulated write decodes with the input overload', async () => {
+    assert.equal((await invoke([empty, numeric], 'pick', [0n], true)).value, 1n)
+  })
+  test(name + ' explicit signature disambiguates equal input counts', async () => {
+    const abi = [numeric, logical]
+    const result = await invoke(abi, 'pick(bool)', [true])
+    assert.equal(result.value, true)
+    assert.deepEqual(result.calls, (await invoke([logical], 'pick', [true])).calls)
+  })
+  test(name + ' ambiguous names fail before submitting a call', async () => {
+    const { error, calls } = await invoke([numeric, logical], 'pick', [1n])
+    assert.equal(error?._tag, 'CodecError')
+    assert.deepEqual(calls, [])
+  })
+  test(name + ' wrong signature arity fails before submitting a call', async () => {
+    const { error, calls } = await invoke([empty, numeric], 'pick(uint256)', [])
+    assert.equal(error?._tag, 'CodecError')
+    assert.deepEqual(calls, [])
+  })
+}
+
+test('direct result decoding requires a unique overload', async () => {
+  const decode = (name, count) => run(codec => codec.decodeFunctionResult([empty, numeric], name, '0x' + word(1), count))
+  assert.equal((await decode('pick')).error?._tag, 'CodecError')
+  assert.equal((await decode('pick', 1)).value, 1n)
+  assert.equal((await decode('pick()')).value, true)
+})
+
+test('explicit nested tuple array signatures preserve dimensions', async () => {
+  const fn = { ...empty, inputs: [{ type: 'tuple[][2]', components: [
+    { type: 'uint256' }, { type: 'tuple', components: [{ type: 'bool' }] },
+  ] }] }
+  const decode = name => run(codec => codec.decodeFunctionResult([fn, numeric], name, '0x' + word(1)))
+  assert.equal((await decode('pick((uint256,(bool))[][2])')).value, true)
+  assert.equal((await decode('pick((uint256,(bool))[])')).error?._tag, 'CodecError')
 })
