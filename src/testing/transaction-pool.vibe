@@ -1,0 +1,98 @@
+// The testing backend charges the value only. Gas is reported by the synthetic receipt.
+interface Transfer {
+  readonly from: string
+  readonly nonce: bigint
+  readonly value: bigint
+}
+
+interface Account {
+  balance: bigint
+  nonce: bigint
+}
+
+function ownTransfers(pool: readonly Transfer[], address: string) {
+  const owner = address.toLowerCase()
+  return pool.filter(tx => tx.from.toLowerCase() === owner)
+}
+
+/** The first gap is available even when higher explicit nonces are queued. */
+export function pendingNonce(pool: readonly Transfer[], address: string, base: bigint): bigint {
+  const used = new Set(ownTransfers(pool, address).map(tx => tx.nonce))
+  let nonce = base
+  while (used.has(nonce)) nonce++
+  return nonce
+}
+
+/** Count nonce gaps separately from executable sender prefixes. */
+export function queuedCount(pool: readonly Transfer[], base: (address: string) => bigint): number {
+  const groups = new Map<string, Set<bigint>>()
+  for (const tx of pool) {
+    const key = tx.from.toLowerCase()
+    const used = groups.get(key) ?? new Set<bigint>()
+    used.add(tx.nonce)
+    groups.set(key, used)
+  }
+  let queued = pool.length
+  for (const [key, used] of groups) {
+    let nonce = base(key)
+    while (used.has(nonce)) {
+      queued--
+      nonce++
+    }
+  }
+  return queued
+}
+
+type Admission =
+  | { readonly ok: true; readonly nonce: bigint }
+  | { readonly ok: false; readonly code: number; readonly message: string }
+
+export function admit(
+  pool: readonly Transfer[],
+  from: string,
+  account: Readonly<Account>,
+  value: bigint,
+  requested: bigint | undefined,
+): Admission {
+  const nonce = requested ?? pendingNonce(pool, from, account.nonce)
+  if (nonce < 0n || value < 0n) return { ok: false, code: -32602, message: "Invalid nonce or value" }
+  const own = ownTransfers(pool, from)
+  if (nonce < account.nonce || own.some(tx => tx.nonce === nonce)) {
+    return { ok: false, code: -32000, message: "Nonce already used" }
+  }
+  const reserved = own.reduce((sum, tx) => sum + tx.value, 0n)
+  if (reserved + value > account.balance) {
+    return { ok: false, code: -32000, message: "Insufficient funds for transfer" }
+  }
+  return { ok: true, nonce }
+}
+
+/** Recheck mutable account state before assigning block hashes and receipt indexes.
+ * A sender's nonce gap delays only that sender. Revisit deferred items when a gap closes.
+ */
+export function settle<T extends Transfer>(
+  pending: readonly T[],
+  account: (address: string) => Account,
+  recipient: (tx: T) => string,
+): { included: T[]; queued: T[] } {
+  const included: T[] = []
+  let remaining = [...pending]
+  while (remaining.length > 0) {
+    const deferred: T[] = []
+    for (const tx of remaining) {
+      const sender = account(tx.from)
+      if (tx.nonce > sender.nonce) {
+        deferred.push(tx)
+        continue
+      }
+      if (tx.nonce < sender.nonce || tx.value > sender.balance) continue
+      sender.balance -= tx.value
+      sender.nonce++
+      account(recipient(tx)).balance += tx.value
+      included.push(tx)
+    }
+    if (deferred.length === remaining.length) break
+    remaining = deferred
+  }
+  return { included, queued: remaining }
+}

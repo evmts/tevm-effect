@@ -76,7 +76,7 @@ def takeSnapshot {State : Type} (m : SnapshotMachine State) :
   (sid, { m with nextSnapshotId := sid + 1, snapshots := entry :: m.snapshots })
 
 /-- `zevm_revert` / `evm_revert`: restore saved state if `sid` exists and invalidate all
-    snapshots with `id ≥ sid` (matching lines 593-618 of `memory-backend.vibe`). -/
+    snapshots with `id ≥ sid`. -/
 def revertSnapshot {State : Type} (m : SnapshotMachine State) (sid : Nat) :
     Bool × SnapshotMachine State :=
   match lookupSnapshot m.snapshots sid with
@@ -84,6 +84,39 @@ def revertSnapshot {State : Type} (m : SnapshotMachine State) (sid : Nat) :
   | some snap =>
     let remaining := m.snapshots.filter (fun e => decide (e.id < sid))
     (true, { m with current := snap.state, snapshots := remaining })
+
+/-- A reset restores the genesis image and forgets all snapshots. The counter
+    survives, so an ID issued before reset cannot refer to the next snapshot. -/
+def resetMemory {State : Type} (m : SnapshotMachine State) (genesis : State) :
+    SnapshotMachine State :=
+  { current := genesis, nextSnapshotId := m.nextSnapshotId, snapshots := [] }
+
+theorem reset_erases_history {State : Type} (m : SnapshotMachine State)
+    (genesis : State) (id : Nat) :
+    revertSnapshot (resetMemory m genesis) id = (false, resetMemory m genesis) := rfl
+
+theorem reset_no_reuse {State : Type} (m : SnapshotMachine State)
+    (genesis : State) (hwf : WellFormed m) (entry : SnapshotEntry State)
+    (h : entry ∈ m.snapshots) :
+    entry.id < (takeSnapshot (resetMemory m genesis)).1 :=
+  hwf.1 entry h
+
+/-- Value-only transfer between distinct accounts in the testing pool.
+    A stale nonce or an unfunded transfer has no effect on either balance. -/
+def settleValue (sender receiver value nonce expected : Nat) : Nat × Nat :=
+  if nonce = expected ∧ value ≤ sender then (sender - value, receiver + value)
+  else (sender, receiver)
+
+theorem settle_conserves_value (sender receiver value nonce expected : Nat) :
+    let after := settleValue sender receiver value nonce expected
+    after.1 + after.2 = sender + receiver := by
+  dsimp [settleValue]
+  split <;> simp <;> omega
+
+theorem unfunded_settlement_noop (sender receiver value nonce expected : Nat)
+    (h : sender < value) :
+    settleValue sender receiver value nonce expected = (sender, receiver) := by
+  simp [settleValue, Nat.not_le.mpr h]
 
 theorem lookupSnapshot_cons_eq {State : Type} (e : SnapshotEntry State)
     (rest : List (SnapshotEntry State)) :

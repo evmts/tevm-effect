@@ -1,0 +1,113 @@
+import { assert, describe, it } from "@effect/vitest"
+import { Schema } from "effect"
+import { admit, pendingNonce, queuedCount, settle } from "./transaction-pool.vibe"
+import { queryLogs } from "./logs.vibe"
+
+const sender = "0xAbCd"
+const recipient = "0x1234"
+const tx = (nonce: bigint, value = 1n, from = sender) => ({ nonce, value, from })
+const fresh = () => ({ nonce: 0n, balance: 10n })
+
+describe("memory pool admission and settlement", () => {
+  it("identifies reservations independently of address case", () => {
+    assert.strictEqual(pendingNonce([tx(0n), tx(1n)], sender.toLowerCase(), 0n), 2n)
+  })
+
+  it("counts gaps relative to each sender's actual nonce", () => {
+    const pool = [tx(5n), tx(7n), tx(1n, 1n, recipient)]
+    assert.strictEqual(queuedCount(pool, key => key === recipient ? 1n : 5n), 1)
+  })
+
+  it("distinguishes malformed and already consumed nonces", () => {
+    const account = { nonce: 4n, balance: 1n }
+    const bad = admit([], sender, account, 1n, -1n)
+    const stale = admit([], sender, account, 1n, 3n)
+    assert.strictEqual(!bad.ok && bad.code, -32602)
+    assert.strictEqual(!stale.ok && stale.code, -32000)
+  })
+
+  it("admits the exact unreserved balance without touching the account", () => {
+    const account = fresh()
+    const pending = [tx(0n, 7n)]
+    assert.deepStrictEqual(admit(pending, sender, account, 3n, undefined), { ok: true, nonce: 1n })
+    assert.strictEqual(admit(pending, sender, account, 4n, undefined).ok, false)
+    assert.deepStrictEqual(account, fresh())
+  })
+
+  it("a nonce gap cannot stall another sender", () => {
+    const a = fresh()
+    const b = fresh()
+    const later = tx(3n)
+    const ready = tx(0n, 2n, recipient)
+    const result = settle([later, ready], key => key === sender ? a : b, () => sender)
+    assert.deepStrictEqual(result.queued, [later])
+    assert.deepStrictEqual(result.included, [ready])
+    assert.deepStrictEqual(a, { balance: 12n, nonce: 0n })
+    assert.deepStrictEqual(b, { balance: 8n, nonce: 1n })
+  })
+
+  it("self transfers consume a nonce without changing the balance", () => {
+    const account = fresh()
+    settle([tx(0n, 10n)], () => account, () => sender)
+    assert.deepStrictEqual(account, { balance: 10n, nonce: 1n })
+  })
+
+  it("drops stale transactions after a nonce edit", () => {
+    const account = { nonce: 2n, balance: 8n }
+    const result = settle([tx(0n), tx(1n)], () => account, () => sender)
+    assert.deepStrictEqual(result, { included: [], queued: [] })
+    assert.deepStrictEqual(account, { nonce: 2n, balance: 8n })
+  })
+
+  it("settles reversed submissions only after each predecessor", () => {
+    const a = fresh()
+    const b = fresh()
+    const result = settle([tx(2n), tx(1n), tx(0n)], key => key === sender ? a : b, () => recipient)
+    assert.deepStrictEqual(result.included.map(item => item.nonce), [0n, 1n, 2n])
+    assert.strictEqual(a.balance + b.balance, 20n)
+  })
+
+  const amount = Schema.Int.check(Schema.isBetween({ minimum: 0, maximum: 10000 }))
+  it.effect.prop(
+    "rechecking funds preserves total value",
+    { funds: amount, value: amount },
+    effect ({ funds, value }) => {
+      try Effect.try(() => {
+        const a = { nonce: 0n, balance: BigInt(funds) }
+        const b = fresh()
+        const result = settle([tx(0n, BigInt(value))], key => key === sender ? a : b, () => recipient)
+        assert.strictEqual(result.included.length, value > funds ? 0 : 1)
+        assert.strictEqual(a.balance + b.balance, BigInt(funds) + 10n)
+        assert.strictEqual(a.balance >= 0n, true)
+      })
+    },
+  )
+})
+
+describe("log filter validation", () => {
+  it("rejects malformed address alternatives", () => {
+    const result = queryLogs([], [], { address: ["0x11"] })
+    assert.strictEqual(!result.ok && result.code, -32602)
+  })
+
+  it("rejects excessive or malformed topics", () => {
+    for (const topics of [[null, null, null, null, null], ["0x12"], "0x"]) {
+      const result = queryLogs([], [], { topics })
+      assert.strictEqual(!result.ok && result.code, -32602)
+    }
+  })
+
+  it("does not treat an unknown block hash as a request for the head", () => {
+    const result = queryLogs([], [], {
+      blockHash: "0x0000000000000000000000000000000000000000000000000000000000000000",
+    })
+    assert.strictEqual(!result.ok && result.code, -32000)
+  })
+
+  it("distinguishes malformed heights from valid future heights", () => {
+    const blocks = [{ hash: "genesis" }]
+    const invalid = queryLogs([], blocks, { fromBlock: "not-a-height" })
+    assert.strictEqual(!invalid.ok && invalid.code, -32602)
+    assert.deepStrictEqual(queryLogs([], blocks, { fromBlock: "0xffffffffffffffff" }), { ok: true, logs: [] })
+  })
+})

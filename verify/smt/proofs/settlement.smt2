@@ -1,0 +1,18 @@
+; Value-only settlement for distinct accounts. Recheck the current balance,
+; rather than assuming the admission-time balance is still available.
+(set-logic QF_LIA)
+(declare-const sender Int)
+(declare-const receiver Int)
+(declare-const value Int)
+(declare-const nonce Int)
+(declare-const expected Int)
+(assert (and (>= sender 0) (>= receiver 0) (>= value 0) (>= nonce 0) (>= expected 0)))
+(define-fun included () Bool (and (= nonce expected) (<= value sender)))
+(define-fun debit () Int (ite included (- sender value) sender))
+(define-fun credit () Int (ite included (+ receiver value) receiver))
+(check-sat)
+(assert (or (< debit 0)
+            (not (= (+ debit credit) (+ sender receiver)))
+            (and (> value sender) (not (= credit receiver)))
+            (and (not (= nonce expected)) (not (= debit sender)))))
+(check-sat)

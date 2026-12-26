@@ -226,6 +226,18 @@ export effect function main() {
 }
 ```
 
+### In-memory testing backend
+
+`ZevmBackendMemory` reserves transaction values and nonces per sender. The `pending`
+transaction count stops at the first gap. Higher nonces wait for the missing transactions.
+Mining rechecks balances and nonces before assigning receipt indexes. The test backend
+reports synthetic gas and deducts only the transferred value.
+
+Snapshots capture pending transactions, accounts, history, mining mode and block settings.
+Reset restores the original chain ID and funded genesis, clears pending work and history,
+and invalidates snapshot IDs. Fork metadata follows the reset arguments. Log queries
+support inclusive ranges or a block hash, address lists and positional topic alternatives.
+
 ## Development
 
 ```bash
@@ -237,6 +249,7 @@ pnpm run format:check
 pnpm test
 pnpm run test:fuzz
 pnpm run formal
+node --test scripts/memory.test.mjs
 node scripts/check-package-exports.mjs
 ```
 
