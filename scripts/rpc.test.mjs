@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { accountBalanceStream, testTransport, AnvilCommon, Evm, EvmLive, HttpTransport, Transport, ZevmBackend } from '@tevm/effect'
+import { SubscriptionManager, SubscriptionManagerLive, accountBalanceStream, testTransport, AnvilCommon, Evm, EvmLive, HttpTransport, Transport, ZevmBackend } from '@tevm/effect'
 import { toVoltaireTransport } from '@tevm/effect/voltaire'
 import { Effect, Layer, Stream } from 'effect'
 import { FetchHttpClient } from 'effect/http'
@@ -146,4 +146,29 @@ test('balance backfill pins every read and deduplicates consecutive equal values
     { blockNumber: 1n, balance: 3n },
     { blockNumber: 3n, balance: 1n },
   ])
+})
+
+test('only one cancellation succeeds while a poll finalizer is still running', async () => {
+  let starts = 0
+  let stops = 0
+  const pending = testTransport(() => Effect.gen(function* () {
+    starts++
+    yield* Effect.ensuring(Effect.never, Effect.gen(function* () {
+      yield* Effect.yieldNow
+      stops++
+    }))
+  }))
+  const workload = Effect.gen(function* () {
+    const subs = yield* SubscriptionManager
+    const id = yield* subs.subscribeNewHeads()
+    yield* Effect.yieldNow
+    const cancelled = yield* Effect.all(Array.from({ length: 10 }, () => subs.unsubscribe(id)), { concurrency: 'unbounded' })
+    assert.equal(cancelled.filter(Boolean).length, 1)
+    assert.deepEqual(yield* subs.activeIds(), [])
+    yield* subs.subscribeLogs()
+    yield* Effect.yieldNow
+  })
+  await Effect.runPromise(Effect.provide(workload, Layer.provide(SubscriptionManagerLive, pending)))
+  assert.equal(starts, 2)
+  assert.equal(stops, 2)
 })

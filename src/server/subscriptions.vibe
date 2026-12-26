@@ -39,20 +39,35 @@ export const SubscriptionManagerLive = Layer.effect(
   SubscriptionManager,
   effect {
     const transport = try Transport
-    const scope = try Effect.scope
     const nextIdRef = try Ref.make(0n)
-    const fibersRef = try Ref.make(new Map<string, Fiber.Fiber<void, TransportError | CodecError>>())
     const bus = try PubSub.unbounded<SubscriptionNotification>()
+    try Effect.addFinalizer(() => PubSub.shutdown(bus))
 
-    try Effect.addFinalizer(() =>
-      effect {
-        const active = try Ref.getAndSet(fibersRef, new Map())
-        for (const fib of active.values()) {
-          try Fiber.interrupt(fib)
-        }
-        try PubSub.shutdown(bus)
-      }
-    )
+    const scope = try Effect.scope
+    type Poller = Fiber.Fiber<void, TransportError | CodecError>
+    const active = try Ref.make(new Map<QuantityHex, Poller>())
+
+    // Remove before waiting for interruption so only one caller can claim cancellation.
+    function take(id: QuantityHex) {
+      return Ref.modify(active, (current) => {
+        const fiber = current.get(id)
+        if (fiber === undefined) return [undefined, current] as const
+        const next = new Map(current)
+        next.delete(id)
+        return [fiber, next] as const
+      })
+    }
+
+    function start(id: QuantityHex, runner: void!(TransportError | CodecError)) {
+      return Effect.uninterruptible(effect {
+        // Register before polling: even an immediate failure must retire a visible ID.
+        const ready = try Deferred.make<void>()
+        const work = Effect.andThen(Deferred.await(ready), runner)
+        const fiber = try Effect.forkIn(Effect.ensuring(work, take(id)), scope)
+        try Ref.update(active, (current) => new Map(current).set(id, fiber))
+        try Deferred.succeed(ready, undefined)
+      })
+    }
 
     return {
       effect subscribeNewHeads(pollInterval: Duration.Input = "50 millis") {
@@ -65,12 +80,7 @@ export const SubscriptionManagerLive = Layer.effect(
             }
           }
         }
-        const fib = fork.in(scope) runner
-        try Ref.update(fibersRef, (m) => {
-          const next = new Map(m)
-          next.set(subscriptionId, fib)
-          return next
-        })
+        try start(subscriptionId, runner)
         return subscriptionId
       },
       effect subscribeLogs(
@@ -86,28 +96,17 @@ export const SubscriptionManagerLive = Layer.effect(
             }
           }
         }
-        const fib = fork.in(scope) runner
-        try Ref.update(fibersRef, (m) => {
-          const next = new Map(m)
-          next.set(subscriptionId, fib)
-          return next
-        })
+        try start(subscriptionId, runner)
         return subscriptionId
       },
       effect unsubscribe(subscriptionId: QuantityHex) {
-        const map = try Ref.get(fibersRef)
-        const fib = map.get(subscriptionId)
-        if (fib === undefined) return false
-        try Ref.update(fibersRef, (m) => {
-          const next = new Map(m)
-          next.delete(subscriptionId)
-          return next
-        })
-        try Fiber.interrupt(fib)
+        const fiber = try take(subscriptionId)
+        if (fiber === undefined) return false
+        try Fiber.interrupt(fiber)
         return true
       },
       effect activeIds() {
-        return Array.from((try Ref.get(fibersRef)).keys()) as QuantityHex[]
+        return Array.from((try Ref.get(active)).keys())
       },
       notifications: Stream.fromPubSub(bus),
     }

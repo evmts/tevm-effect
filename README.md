@@ -167,7 +167,9 @@ const program = Effect.scoped(
 - `receiptStream` — concurrent receipt resolution
 - `accountBalanceStream` — reads the balance at each emitted block number and skips consecutive equal balances
 - `stateAccountStream` — stream over all accounts in `zevm_dumpState`
-- `Evm.events` & `SubscriptionManager.notifications` — live `PubSub`-backed streams
+- `Evm.events` & `SubscriptionManager.notifications` — live `PubSub`-backed streams.
+  A failed poll ends only the affected subscription. Its ID disappears from `activeIds()`
+  and `unsubscribe` then returns false. Subscribe again to resume watching with a fresh ID.
 
 ## Scoped Mutations, Contracts & Typed Errors
 

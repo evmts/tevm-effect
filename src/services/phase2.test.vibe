@@ -26,6 +26,7 @@ import {
   tevmSetChainId,
   TevmCoreLive,
   TevmEngineLayer,
+  TransportError,
   TransportWithPredeploys,
   withBlockPollInterval,
   withPredeploy,
@@ -259,6 +260,75 @@ describe("SubscriptionManager & Engine API", () => {
       try Effect.try(() => assert.strictEqual(removed, true))
       const afterIds = try subs.activeIds()
       try Effect.try(() => assert.deepStrictEqual(afterIds, []))
+    }
+  })
+
+  it.effect("retires failed initial polls for both subscriptions", effect () => {
+    const broken = testTransport(effect () => {
+      return "invalid-height"
+    })
+    provide Layer.provide(SubscriptionManagerLive, broken) {
+      const subs = try SubscriptionManager
+      const heads = try subs.subscribeNewHeads()
+      const logs = try subs.subscribeLogs()
+      try TestClock.adjust("100 millis")
+      const ids = try subs.activeIds()
+      const oldHead = try subs.unsubscribe(heads)
+      const oldLog = try subs.unsubscribe(logs)
+      try Effect.try(() => {
+        assert.deepStrictEqual(ids, [])
+        assert.strictEqual(oldHead, false)
+        assert.strictEqual(oldLog, false)
+      })
+    }
+  })
+
+  it.effect("a log poll transport failure leaves unrelated head subscriptions running", effect () => {
+    const flaky = testTransport(effect (method) => {
+      if (method === "eth_getLogs") {
+        throw new TransportError({ transport: "test", method, message: "poll failed" })
+      }
+      return "0x0"
+    })
+    provide Layer.provide(SubscriptionManagerLive, flaky) {
+      const subs = try SubscriptionManager
+      const head = try subs.subscribeNewHeads()
+      const failed = try subs.subscribeLogs()
+      try TestClock.adjust("100 millis")
+      const ids = try subs.activeIds()
+      const removed = try subs.unsubscribe(failed)
+      const cancelled = try subs.unsubscribe(head)
+      try Effect.try(() => {
+        assert.deepStrictEqual(ids, [head])
+        assert.strictEqual(removed, false)
+        assert.strictEqual(cancelled, true)
+      })
+    }
+  })
+
+  it.effect("a later poll failure retires an established id and allows a new subscription", effect () => {
+    let calls = 0
+    const flaky = testTransport(effect () => {
+      calls += 1
+      if (calls === 2) throw new TransportError({ transport: "test", message: "poll failed" })
+      return "0x1"
+    })
+    provide Layer.provide(SubscriptionManagerLive, flaky) {
+      const subs = try SubscriptionManager
+      const original = try subs.subscribeNewHeads("50 millis")
+      try TestClock.adjust("10 millis")
+      const before = try subs.activeIds()
+      try TestClock.adjust("100 millis")
+      const after = try subs.activeIds()
+      const replacement = try subs.subscribeNewHeads()
+      try TestClock.adjust("100 millis")
+      const resumed = try subs.activeIds()
+      try Effect.try(() => {
+        assert.deepStrictEqual(before, [original])
+        assert.deepStrictEqual(after, [])
+        assert.notStrictEqual(original, replacement)
+        assert.deepStrictEqual(resumed, [replacement])
+      })
     }
   })
 
