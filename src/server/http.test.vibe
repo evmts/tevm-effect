@@ -78,3 +78,26 @@ describe("Platform-Agnostic Effect HTTP JSON-RPC Server", () => {
     })
   })
 })
+
+describe("HTTP JSON-RPC body size boundaries", () => {
+  it.effect("counts UTF-8 bytes and accepts the exact body size limit", effect () => {
+    const asciiBody = "{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"eth_chainId\",\"params\":[],\"pad\":\"a\"}"
+    const unicodeBody = asciiBody.replace("\"pad\":\"a\"", "\"pad\":\"é\"")
+    const Routes = makeJsonRpcHttpRouter({ maxBodySize: asciiBody.length })
+    const App = HttpRouter.provideRequest(MemoryTevm)(Routes)
+
+    try scoped(effect {
+      const app = try HttpRouter.toHttpEffect(App)
+
+      provide HttpServerRequest.HttpServerRequest = jsonPost(asciiBody) {
+        const response = try app
+        try Effect.try(() => assert.strictEqual(response.status, 200))
+      }
+
+      provide HttpServerRequest.HttpServerRequest = jsonPost(unicodeBody) {
+        const response = try app
+        try Effect.try(() => assert.strictEqual(response.status, 413))
+      }
+    })
+  })
+})
