@@ -7,9 +7,10 @@
 
 import { classifyRpcError, JsonRpcParseError, NodeClosedError, type RpcError, ZevmBindingError } from "../errors.vibe"
 import { parseJson, parseQuantityHex, stringifyJson, toQuantityHex } from "../hex.vibe"
-import type { BlockObject, JsonRpcEnvelope, NodeInfo, NodeMetadata, RpcCall } from "../types.vibe"
+import type { BlockObject, NodeInfo, NodeMetadata, RpcCall } from "../types.vibe"
 import { ZevmBackend } from "./backend.vibe"
 import { Common } from "./common.vibe"
+import { isResponse, orderedResponses } from "./response.vibe"
 
 export data EngineEvent {
   Request { method: string; params: readonly unknown[] }
@@ -121,14 +122,17 @@ export const EvmLive = Layer.effect(
         })
       }
 
-      const decoded = (try parseJson(rawResponse)) as JsonRpcEnvelope<T>
-      if (decoded !== null && typeof decoded === "object" && "error" in decoded) {
+      const decoded = try parseJson(rawResponse)
+      if (!isResponse(decoded) || decoded.id !== id) {
+        throw new JsonRpcParseError({ message: `Invalid JSON-RPC response for "${method}"` })
+      }
+      if ("error" in decoded) {
         const rpcErr = classifyRpcError(method, decoded.error)
         try PubSub.publish(eventBus, EngineEvent.RpcFailure({ method, error: rpcErr }))
         throw rpcErr
       }
 
-      const result = decoded.result
+      const result = decoded.result as T
       try PubSub.publish(eventBus, EngineEvent.Response({ method, result }))
       return result
     }
@@ -194,23 +198,23 @@ export const EvmLive = Layer.effect(
           throw new ZevmBindingError({ reason: e.message, cause: e })
         }
         const raw = try rawDispatch(serialized)
-        if (raw === null) return []
+        if (raw === null) throw new JsonRpcParseError({ message: "Missing JSON-RPC batch response" })
         const parsed = try parseJson(raw)
-        if (!Array.isArray(parsed)) {
-          throw new JsonRpcParseError({ message: "Expected JSON-RPC batch response array", raw })
+        const ordered = orderedResponses(parsed, startId + 1, calls.length)
+        if (ordered === undefined) {
+          throw new JsonRpcParseError({ message: "Invalid JSON-RPC batch response" })
         }
         const outcomes: EvmBatchOutcome[] = []
-        for (let i = 0; i < parsed.length; i++) {
-          const item = parsed[i] as JsonRpcEnvelope<unknown>
+        for (const [i, item] of ordered.entries()) {
           const method = calls[i]?.method ?? "batch"
           if ("error" in item) {
             outcomes.push({
-              id: typeof item.id === "number" ? item.id : startId + i + 1,
+              id: item.id,
               error: classifyRpcError(method, item.error),
             })
           } else {
             outcomes.push({
-              id: typeof item.id === "number" ? item.id : startId + i + 1,
+              id: item.id,
               result: item.result,
             })
           }

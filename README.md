@@ -98,6 +98,13 @@ Core `@tevm/effect`, `@tevm/effect/platform/wasm`, and `@tevm/effect/replay` con
 | `SubscriptionManager` | Platform-agnostic `eth_subscribe` / `eth_unsubscribe` multiplexer | `SubscriptionManagerLive` (`PubSub` + `Stream` + scoped fibers) |
 | Ambient `Context.Reference` | Effect 4 zero-plumbing config | `RpcTimeout`, `RpcTracing`, `BlockPollInterval`, `DefaultGasLimit` (`withRpcTimeout`, `withRpcTracing`, `withBlockPollInterval`, `withDefaultGasLimit`) |
 
+Typed engine and HTTP requests require a JSON-RPC 2.0 response with the matching
+numeric ID and exactly one result or error. A null result is valid. The engine and
+Voltaire batch adapters return outcomes in request order, even when replies arrive
+out of order. Missing, duplicate or unexpected responses fail the batch. Callers
+remain responsible for method-specific result types. Raw `rpc` passes through
+notification and response payloads without these checks.
+
 ## ZEVM Full-Client (`flat_lsm`) Storage Options
 
 `NativeNodeConfig` (exported from `@tevm/effect`) exposes ZEVM's persistent full-client options, and `ZevmBackendNode` (`@tevm/effect/platform/node`) forwards every set field to `@evmts/zevm`'s `NativeNode` constructor inside an Effect `Scope`:

@@ -9,9 +9,9 @@
 import { HttpClient, HttpClientRequest } from "effect/http"
 import { classifyRpcError, toTransportError, TransportError, ZevmBindingError } from "../errors.vibe"
 import { parseJson, stringifyJson } from "../hex.vibe"
-import type { JsonRpcEnvelope } from "../types.vibe"
 import { type LightClientConfig, type NativeNodeConfig, ZevmBackend } from "./backend.vibe"
 import { Evm } from "./evm.vibe"
+import { isResponse } from "./response.vibe"
 
 export service Transport {
   static readonly key = "@tevm/effect/Transport"
@@ -152,11 +152,18 @@ export function HttpTransport(url: string, options: HttpTransportOptions = {}) {
               cause: e,
             })
           }
-          const envelope = decoded as JsonRpcEnvelope<T>
-          if (envelope !== null && typeof envelope === "object" && "error" in envelope) {
-            throw toTransportError("http", method, classifyRpcError(method, envelope.error))
+          if (!isResponse(decoded) || decoded.id !== id) {
+            throw new TransportError({
+              transport: "http",
+              method,
+              code: -32700,
+              message: `Invalid JSON-RPC response for "${method}"`,
+            })
           }
-          return envelope.result
+          if ("error" in decoded) {
+            throw toTransportError("http", method, classifyRpcError(method, decoded.error))
+          }
+          return decoded.result as T
         },
         effect rpc(rawJson: string) {
           return try dispatchRaw(rawJson)

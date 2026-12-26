@@ -19,7 +19,7 @@ jobs:
           cache: "pnpm"
       - run: pnpm install --frozen-lockfile
       - run: pnpm run build
-      - run: node --test scripts/skill.test.mjs scripts/memory.test.mjs
+      - run: node --test scripts/skill.test.mjs scripts/memory.test.mjs scripts/rpc.test.mjs
       - run: pnpm run typecheck
       - run: pnpm run lint
       - run: pnpm test

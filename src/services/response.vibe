@@ -1,0 +1,40 @@
+// Typed calls always send numeric IDs. Raw rpc also supports string IDs and notifications
+// and deliberately bypasses this decoder. Method-specific result types remain caller supplied.
+import type { JsonRpcEnvelope } from "../types.vibe"
+
+type ResponseItem = JsonRpcEnvelope<unknown> & { readonly id: number }
+
+export function isResponse(value: unknown): value is ResponseItem {
+  if (typeof value !== "object" || value === null || Array.isArray(value)) return false
+  if (!("jsonrpc" in value) || value.jsonrpc !== "2.0") return false
+  if (!("id" in value) || !Number.isSafeInteger(value.id)) return false
+  if (!("error" in value)) return "result" in value
+  if ("result" in value) return false
+  const error = value.error
+  return (
+    typeof error === "object"
+    && error !== null
+    && "code" in error
+    && Number.isInteger(error.code)
+    && "message" in error
+    && typeof error.message === "string"
+  )
+}
+
+// A full set of distinct in-range IDs covers every request exactly once, even
+// when the peer finishes requests out of order.
+export function orderedResponses(
+  value: unknown,
+  firstId: number,
+  count: number,
+): readonly ResponseItem[] | undefined {
+  if (!Array.isArray(value) || value.length !== count) return undefined
+  const ordered: ResponseItem[] = []
+  for (const item of value) {
+    if (!isResponse(item)) return undefined
+    const index = item.id - firstId
+    if (index < 0 || index >= count || ordered[index] !== undefined) return undefined
+    ordered[index] = item
+  }
+  return ordered
+}

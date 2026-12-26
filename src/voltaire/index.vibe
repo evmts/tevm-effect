@@ -13,18 +13,10 @@ import { sendTransaction } from "../actions/eth.vibe"
 import { CodecError, InvalidConfigError, TransportError } from "../errors.vibe"
 import { parseJson, stringifyJson } from "../hex.vibe"
 import { AbiCodec } from "../services/codec.vibe"
+import { orderedResponses } from "../services/response.vibe"
 import { Signer } from "../services/signer.vibe"
 import { Transport } from "../services/transport.vibe"
-import type {
-  Abi,
-  DecodedEventLog,
-  Hash32,
-  Hex,
-  JsonRpcEnvelope,
-  LogObject,
-  RpcCall,
-  TransactionRequest,
-} from "../types.vibe"
+import type { Abi, DecodedEventLog, Hash32, Hex, LogObject, RpcCall, TransactionRequest } from "../types.vibe"
 import {
   voltaireAddressFromPrivateKey,
   voltaireDecodeCustomError,
@@ -293,7 +285,9 @@ export effect function toVoltaireTransport(): VoltaireTransportShape!never!Trans
         })
       }
       const raw = try transport.rpc(serialized)
-      if (raw === null) return []
+      if (raw === null) {
+        throw new TransportError({ transport: "voltaire-bridge", code: -32700, message: "Missing batch response" })
+      }
       const parsed = (parseJson(raw)) catch effect (e) => {
         throw new TransportError({
           transport: "voltaire-bridge",
@@ -302,15 +296,16 @@ export effect function toVoltaireTransport(): VoltaireTransportShape!never!Trans
           cause: e,
         })
       }
-      if (!Array.isArray(parsed)) {
+      const ordered = orderedResponses(parsed, 1, requests.length)
+      if (ordered === undefined) {
         throw new TransportError({
           transport: "voltaire-bridge",
-          message: "Expected JSON-RPC batch array response",
+          code: -32700,
+          message: "Invalid JSON-RPC batch response",
         })
       }
       const results: VoltaireBatchItemResult[] = []
-      for (let i = 0; i < parsed.length; i++) {
-        const item = parsed[i] as JsonRpcEnvelope<unknown>
+      for (const [i, item] of ordered.entries()) {
         const method = requests[i]?.method ?? "batch"
         if ("error" in item) {
           results.push(
