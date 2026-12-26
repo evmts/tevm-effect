@@ -131,7 +131,11 @@ export effect function getContractEvents(
   const logs = try getLogs(filter)
   const decoded: DecodedEventLog[] = []
   for (const log of logs) {
-    const maybeDecoded = (codec.decodeEventLog(abi, log)) catch () => null
+    const maybeDecoded = try Effect.catchIf(
+      codec.decodeEventLog(abi, log),
+      (error) => error.unmatchedEvent === true,
+      () => Effect.succeed(null),
+    )
     if (maybeDecoded !== null) {
       decoded.push(maybeDecoded)
     }

@@ -144,7 +144,11 @@ export function contractEventStream(
   return logStream(filter, options)
     |> Stream.mapEffect(%, effect (log) => {
       const codec = try AbiCodec
-      return (codec.decodeEventLog(abi, log)) catch () => null
+      return try Effect.catchIf(
+        codec.decodeEventLog(abi, log),
+        (error) => error.unmatchedEvent === true,
+        () => Effect.succeed(null),
+      )
     })
     |> Stream.filter(%, (decoded): decoded is DecodedEventLog => decoded !== null)
 }

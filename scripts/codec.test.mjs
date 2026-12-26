@@ -2,8 +2,8 @@ import { decodeErrorStringRevert } from '@tevm/effect/replay'
 import { VoltaireAbiCodecLive } from "@tevm/effect/voltaire"
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { AbiCodec, AbiCodecZevm, testTransport, readContract, writeContract, hexToUtf8, utf8ToHex } from '@tevm/effect'
-import { Effect, Layer } from 'effect'
+import { AbiCodec, AbiCodecZevm, CodecError, TransportError, getContractEvents, contractEventStream, testTransport, readContract, writeContract, hexToUtf8, utf8ToHex } from '@tevm/effect'
+import { Effect, Layer, Stream } from 'effect'
 
 const word = n => n.toString(16).padStart(64, '0')
 const topic = '0x' + 'ab'.repeat(32)
@@ -173,3 +173,54 @@ test('invalid UTF-8 after a leading mark stays strict for hex and lossy for repl
   assert.equal(error._tag, 'CodecError')
   assert.equal(decodeErrorStringRevert(revertData(bad)), '\uFEFF\uFFFD')
 })
+
+const flagAbi = [{ type: 'event', name: 'Flag', inputs: [{ name: 'active', type: 'bool', indexed: false }] }]
+const tagged = { address, topics: [topic], data: '0x' + word(1) }
+const unrelated = { ...tagged, topics: ['0x' + 'ff'.repeat(32)] }
+for (const [kind, query] of [
+  ['query', () => getContractEvents(flagAbi, { address })],
+  ['stream', () => Stream.runCollect(contractEventStream(flagAbi, { address }, { fromBlock: 1n, toBlock: 1n }))],
+]) {
+  const read = (logs, codec = AbiCodecZevm, hash = Effect.succeed(topic)) => {
+    const transport = testTransport(method => {
+      if (method === 'eth_blockNumber') return Effect.succeed('0x1')
+      if (method === 'eth_getLogs') return Effect.succeed(logs)
+      if (method === 'web3_sha3') return hash
+      return Effect.die(new Error(method))
+    })
+    return Effect.runPromise(Effect.provide(Effect.match(query(), {
+      onSuccess: events => ({ events: Array.from(events) }),
+      onFailure: error => ({ error }),
+    }), Layer.provideMerge(codec, transport)))
+  }
+
+  test(kind + ' skips only unrelated event topics and preserves order', async () => {
+    const off = { ...tagged, data: '0x' + word(0) }
+    const result = await read([unrelated, tagged, unrelated, off])
+    assert.deepEqual(result.events.map(event => event.args.active), [true, false])
+  })
+  test(kind + ' reports a failed event hash lookup', async () => {
+    const cause = new TransportError({ transport: 'test', message: 'hash offline', method: 'web3_sha3' })
+    const { error } = await read([tagged], AbiCodecZevm, Effect.fail(cause))
+    assert.equal(error?._tag, 'CodecError')
+    assert.equal(error.operation, 'keccak256')
+    assert.equal(error.cause, cause)
+  })
+  test(kind + ' rejects a truncated matching event instead of returning a partial result', async () => {
+    const { error } = await read([tagged, { ...tagged, data: '0x' }])
+    assert.equal(error?._tag, 'CodecError')
+    assert.equal(error.operation, 'decodeEventLog')
+  })
+  test(kind + ' skips unrelated Voltaire topics', async () => {
+    assert.deepEqual(await read([unrelated], VoltaireAbiCodecLive), { events: [] })
+  })
+  for (const unmatchedEvent of [true, false]) {
+    test(kind + ' respects explicit custom codec nonmatch ' + unmatchedEvent, async () => {
+      const failure = new CodecError({ operation: 'custom', message: 'same message', unmatchedEvent })
+      const codec = Layer.succeed(AbiCodec, { decodeEventLog: () => Effect.fail(failure) })
+      const result = await read([tagged], codec)
+      if (unmatchedEvent) assert.deepEqual(result.events, [])
+      else assert.equal(result.error, failure)
+    })
+  }
+}

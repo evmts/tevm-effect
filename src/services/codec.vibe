@@ -255,6 +255,7 @@ export const AbiCodecZevm = Layer.effect(
           throw new CodecError({
             operation: "decodeEventLog",
             message: "Cannot decode anonymous event log with no topics",
+            unmatchedEvent: true,
           })
         }
         const topic0 = log.topics[0].toLowerCase()
@@ -299,6 +300,7 @@ export const AbiCodecZevm = Layer.effect(
         throw new CodecError({
           operation: "decodeEventLog",
           message: `No matching event found in ABI for topic0 ${topic0}`,
+          unmatchedEvent: true,
         })
       },
     }

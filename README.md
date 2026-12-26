@@ -182,6 +182,11 @@ const program = Effect.scoped(
   A failed poll ends only the affected subscription. Its ID disappears from `activeIds()`
   and `unsubscribe` then returns false. Subscribe again to resume watching with a fresh ID.
 
+Both `getContractEvents` and `contractEventStream` skip logs without a matching
+event signature. Hashing failures and invalid matching data fail the query or
+stream. Custom codecs should set `unmatchedEvent: true` on `CodecError` only for
+a nonmatching signature.
+
 ## Scoped Mutations, Contracts & Typed Errors
 
 - **`withSnapshot(effect)`**: Takes a ZEVM snapshot and guarantees `zevm_revert` on normal completion, typed error, or fiber interruption.

@@ -94,6 +94,8 @@ export error StorageError {
 }
 
 export error CodecError {
+  /** Only for logs whose signature is absent from this ABI. */
+  unmatchedEvent?: boolean
   operation: string
   message: string
   cause?: unknown
