@@ -48,4 +48,8 @@ theorem error_origin {E A : Type} (m : String) (x : Except E A) (e : E) :
     bridge m x = .error (m, e) ↔ x = .error e := by
   cases x <;> simp [bridge]
 
+theorem success_origin {E A : Type} (m : String) (x : Except E A) (a : A) :
+    bridge m x = .ok a ↔ x = .ok a := by
+  cases x <;> simp [bridge]
+
 end TevmEffectFormal
