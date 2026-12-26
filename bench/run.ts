@@ -1,6 +1,9 @@
 import { performance } from "node:perf_hooks"
 import { Effect, Layer } from "effect"
 import {
+  AbiCodec,
+  AbiCodecZevm,
+  testTransport,
   AnvilCommon,
   ethCall,
   getBalance,
@@ -267,6 +270,26 @@ async function main() {
         ),
       )
     }).pipe(Effect.provide(PostQuantumCryptoLive)),
+  )
+
+  // Decode through the built-in service. Acquire the layer outside the timed loop.
+  const abi = [{ type: "function", name: "f", outputs: [{ type: "uint8" }, { type: "bool" }] }]
+  const data = `0x${"ff".padStart(64, "0")}${"1".padStart(64, "0")}` as const
+  const codecLayer = Layer.provide(AbiCodecZevm, testTransport(() => Effect.die("unexpected RPC")))
+  await Effect.runPromise(
+    Effect.gen(function* () {
+      const codec = yield* AbiCodec
+      results.push(
+        yield* Effect.promise(() =>
+          measureAsync("static ABI (uint8, bool)", "us/op", 3, smoke ? 10 : 40, smoke ? 50 : 500, async () => {
+            const values = await Effect.runPromise(codec.decodeFunctionResult(abi, "f", data))
+            if (!Array.isArray(values) || values[0] !== 255n || values[1] !== true) {
+              throw new Error("static ABI mismatch")
+            }
+          }),
+        ),
+      )
+    }).pipe(Effect.provide(codecLayer)),
   )
 
   if (jsonOut) {

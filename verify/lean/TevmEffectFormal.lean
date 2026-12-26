@@ -463,4 +463,23 @@ theorem intrinsicGas_create_ge_53000
   simp
   omega
 
+/- Static ABI layout model (src/services/codec.vibe).
+   Hex syntax and runtime effects are checked separately in the consumer suite. -/
+
+/-- A legal byte width always occupies a whole number of hex digits within one word. -/
+theorem abi_uint_digits (bits : Nat) (h : 0 < bits) (lim : bits ≤ 256) (step : bits % 8 = 0) :
+    2 ≤ bits / 4 ∧ bits / 4 ≤ 64 ∧ bits / 4 * 4 = bits := by
+  omega
+
+/-- Each non-indexed input can read a complete word after checking the event data length. -/
+theorem abi_event_slice (fields indexed chars i : Nat)
+    (len : chars = (fields - indexed) * 64) (valid : i < fields - indexed) :
+    i * 64 + 64 ≤ chars := by
+  omega
+
+/-- Topic zero is reserved. Each indexed input has exactly one subsequent topic. -/
+theorem abi_event_topics (topics indexed i : Nat) (len : topics = indexed + 1) :
+    i < indexed ↔ 0 < i + 1 ∧ i + 1 < topics := by
+  omega
+
 end TevmEffectFormal

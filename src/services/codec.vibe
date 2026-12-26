@@ -31,6 +31,14 @@ export service AbiCodec {
   readonly keccak256: (data: Hex) => Hash32!CodecError
 }
 
+/** Hex digits in a supported scalar unsigned integer, excluding ABI padding. */
+function uintDigits(typeName: string): number {
+  if (typeName === "uint") return 64
+  if (!/^uint[1-9][0-9]{0,2}$/.test(typeName)) return 0
+  const bits = Number(typeName.slice(4))
+  return bits <= 256 && bits % 8 === 0 ? bits / 4 : 0
+}
+
 /** Helper to normalize a 32-byte ABI word from a bigint, number, boolean, or hex string. */
 effect function encodeWord(typeName: string, value: unknown): string!CodecError {
   if (typeName === "address") {
@@ -43,9 +51,13 @@ effect function encodeWord(typeName: string, value: unknown): string!CodecError 
     return value.slice(2).toLowerCase().padStart(64, "0")
   }
   if (typeName === "bool") {
+    if (typeof value !== "boolean") {
+      throw new CodecError({ operation: "encodeWord", message: "Expected a boolean" })
+    }
     return value ? "1".padStart(64, "0") : "0".padStart(64, "0")
   }
-  if (typeName.startsWith("uint")) {
+  const digits = uintDigits(typeName)
+  if (digits > 0) {
     let hex: string
     if (typeof value === "bigint") {
       if (value < 0n) {
@@ -65,8 +77,8 @@ effect function encodeWord(typeName: string, value: unknown): string!CodecError 
         message: `Unsupported ${typeName} argument: ${String(value)}`,
       })
     }
-    if (hex.length > 64) {
-      throw new CodecError({ operation: "encodeWord", message: `Value overflows 32 bytes for ${typeName}` })
+    if (hex.length > 64 || hex.replace(/^0+/, "").length > digits) {
+      throw new CodecError({ operation: "encodeWord", message: `Value overflows ${typeName}` })
     }
     return hex.padStart(64, "0")
   }
@@ -86,13 +98,26 @@ effect function encodeWord(typeName: string, value: unknown): string!CodecError 
 }
 
 effect function decodeWord(typeName: string, wordHex: string): unknown!CodecError {
+  if (!/^[0-9a-fA-F]{64}$/.test(wordHex)) {
+    throw new CodecError({ operation: "decodeWord", message: "Expected one 32-byte hex word" })
+  }
   if (typeName === "address") {
+    if (!/^0{24}/.test(wordHex)) {
+      throw new CodecError({ operation: "decodeWord", message: "Nonzero address padding" })
+    }
     return `0x${wordHex.slice(24)}` as Hex
   }
   if (typeName === "bool") {
-    return wordHex !== "".padStart(64, "0")
+    if (!/^0{63}[01]$/.test(wordHex)) {
+      throw new CodecError({ operation: "decodeWord", message: "Expected boolean word 0 or 1" })
+    }
+    return wordHex.endsWith("1")
   }
-  if (typeName.startsWith("uint")) {
+  const digits = uintDigits(typeName)
+  if (digits > 0) {
+    if (wordHex.replace(/^0+/, "").length > digits) {
+      throw new CodecError({ operation: "decodeWord", message: `Value overflows ${typeName}` })
+    }
     return try Effect.try({
       try: () => BigInt(`0x${wordHex}`),
       catch: (cause) =>
@@ -268,17 +293,22 @@ export const AbiCodecZevm = Layer.effect(
 
           const decodedArgs: Record<string, unknown> = {}
           const dataBody = log.data.startsWith("0x") ? log.data.slice(2) : log.data
+          const indexed = inputs.filter((input) => input.indexed).length
+          if (log.topics.length !== indexed + 1 || dataBody.length !== (inputs.length - indexed) * 64) {
+            throw new CodecError({ operation: "decodeEventLog", message: "Event topics or data do not match the ABI" })
+          }
           let topicIndex = 1
           let dataWordIndex = 0
           for (let i = 0; i < inputs.length; i++) {
             const input = inputs[i]
-            const key = input.name ?? String(i)
+            const key = input.name || String(i)
             if (input.indexed) {
               const topic = log.topics[topicIndex]
               topicIndex++
-              if (topic !== undefined) {
-                decodedArgs[key] = try decodeWord(input.type, topic.slice(2))
+              if (topic === undefined || !topic.startsWith("0x")) {
+                throw new CodecError({ operation: "decodeEventLog", message: "Expected a hex event topic" })
               }
+              decodedArgs[key] = try decodeWord(input.type, topic.slice(2))
             } else {
               const word = dataBody.slice(dataWordIndex * 64, (dataWordIndex + 1) * 64)
               dataWordIndex++

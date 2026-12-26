@@ -1,6 +1,8 @@
 import { assert, describe, it } from "@effect/vitest"
 import { Schema } from "effect"
 import {
+  AbiCodec,
+  AbiCodecZevm,
   AnvilCommon,
   classifyRpcError,
   Common,
@@ -217,4 +219,42 @@ describe("Effect service edge cases & resource-safety guarantees", () => {
       try Effect.try(() => assert.strictEqual(underlyingCalls, 4))
     }
   })
+})
+
+const StaticCodec = Layer.provide(
+  AbiCodecZevm,
+  testTransport(effect () => {
+    return "0xabcdef12".padEnd(66, "0")
+  }),
+)
+
+const Limb = Schema.Int.check(Schema.isBetween({ minimum: 0, maximum: 0xffff_ffff }))
+const Limbs = Schema.Tuple([Limb, Limb, Limb, Limb, Limb, Limb, Limb, Limb])
+
+describe("static ABI words", () => {
+  it.effect.prop(
+    "round-trips values across all 32 uint widths and rejects one over each maximum",
+    { limbs: Limbs },
+    effect ({ limbs }) => {
+      provide StaticCodec {
+        const codec = try AbiCodec
+        const raw = limbs.reduce((n, limb) => (n << 32n) | safeBigInt(limb), 0n)
+        for (let bits = 8; bits <= 256; bits += 8) {
+          const type = `uint${bits}`
+          const abi = [{ type: "function", name: "echo", inputs: [{ type }], outputs: [{ type }] }]
+          const limit = 1n << safeBigInt(bits)
+          const value = raw & (limit - 1n)
+          const call = try codec.encodeFunctionData(abi, "echo", [value])
+          const result = `0x${call.slice(10)}` as Hex
+          const decoded = try codec.decodeFunctionResult(abi, "echo", result)
+          const overflow = codec.encodeFunctionData(abi, "echo", [limit]) catch (e) => e._tag
+          try Effect.try(() => {
+            assert.strictEqual(result, `0x${value.toString(16).padStart(64, "0")}`)
+            assert.strictEqual(decoded, value)
+            assert.strictEqual(overflow, "CodecError")
+          })
+        }
+      }
+    },
+  )
 })

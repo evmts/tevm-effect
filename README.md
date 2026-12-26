@@ -98,6 +98,12 @@ Core `@tevm/effect`, `@tevm/effect/platform/wasm`, and `@tevm/effect/replay` con
 | `SubscriptionManager` | Platform-agnostic `eth_subscribe` / `eth_unsubscribe` multiplexer | `SubscriptionManagerLive` (`PubSub` + `Stream` + scoped fibers) |
 | Ambient `Context.Reference` | Effect 4 zero-plumbing config | `RpcTimeout`, `RpcTracing`, `BlockPollInterval`, `DefaultGasLimit` (`withRpcTimeout`, `withRpcTracing`, `withBlockPollInterval`, `withDefaultGasLimit`) |
 
+The built-in `AbiCodecZevm` checks static words for `address`, `bytes32`, `bool` and unsigned integers
+from `uint8` through `uint256` in steps of 8 bits. Use actual booleans and unsigned values within
+the declared range. Missing event fields, extra topics or data, invalid padding and unsupported
+types yield a typed `CodecError`. Unnamed event parameters use their zero-based positions.
+Use the Voltaire codec for arrays, tuples and dynamic types.
+
 Typed engine and HTTP requests require a JSON-RPC 2.0 response with the matching
 numeric ID and exactly one result or error. A null result is valid. The engine and
 Voltaire batch adapters return outcomes in request order, even when replies arrive
