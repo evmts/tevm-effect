@@ -10,6 +10,7 @@ import { parseJson, parseQuantityHex, stringifyJson, toQuantityHex } from "../he
 import type { BlockObject, NodeInfo, NodeMetadata, RpcCall } from "../types.vibe"
 import { ZevmBackend } from "./backend.vibe"
 import { Common } from "./common.vibe"
+import { BlockPollInterval } from "./config.vibe"
 import { isResponse, orderedResponses } from "./response.vibe"
 
 export data EngineEvent {
@@ -158,12 +159,13 @@ export const EvmLive = Layer.effect(
       try executeOne("zevm_setIntervalMining", [toQuantityHex(common.mining.intervalSeconds)])
     }
 
-    function watchBlocks(pollInterval: Duration.Input = "50 millis"): Stream.Stream<BlockObject<false>, EvmError> {
+    function watchBlocks(pollInterval?: Duration.Input): Stream.Stream<BlockObject<false>, EvmError> {
       effect function* streamBlocks() {
+        const interval = pollInterval ?? (try BlockPollInterval)
         const initialHex = try executeOne<string>("eth_blockNumber")
         let lastSeen = (parseQuantityHex(initialHex)) catch () => 0n
         while (true) {
-          try sleep(pollInterval)
+          try sleep(interval)
           const headHex = try executeOne<string>("eth_blockNumber")
           const head = (parseQuantityHex(headHex)) catch () => lastSeen
           for (let n = lastSeen + 1n; n <= head; n = n + 1n) {

@@ -4,6 +4,7 @@
 
 import { CodecError, TransportError } from "../errors.vibe"
 import { toQuantityHex } from "../hex.vibe"
+import { BlockPollInterval } from "../services/config.vibe"
 import { Transport } from "../services/transport.vibe"
 import { blockStream, logStream } from "../streams/index.vibe"
 import type { BlockObject, LogFilter, LogObject, QuantityHex } from "../types.vibe"
@@ -70,12 +71,13 @@ export const SubscriptionManagerLive = Layer.effect(
     }
 
     return {
-      effect subscribeNewHeads(pollInterval: Duration.Input = "50 millis") {
+      effect subscribeNewHeads(pollInterval?: Duration.Input) {
+        const interval = pollInterval ?? (try BlockPollInterval)
         const idNum = try Ref.updateAndGet(nextIdRef, (n) => n + 1n)
         const subscriptionId = toQuantityHex(idNum)
         const runner = effect {
           provide Transport = transport {
-            for try (const block of blockStream<false>({ pollInterval })) {
+            for try (const block of blockStream<false>({ pollInterval: interval })) {
               try PubSub.publish(bus, SubscriptionNotification.NewHead({ subscriptionId, block }))
             }
           }
@@ -85,13 +87,14 @@ export const SubscriptionManagerLive = Layer.effect(
       },
       effect subscribeLogs(
         filter: Omit<LogFilter, "fromBlock" | "toBlock" | "blockHash"> = {},
-        pollInterval: Duration.Input = "50 millis",
+        pollInterval?: Duration.Input,
       ) {
+        const interval = pollInterval ?? (try BlockPollInterval)
         const idNum = try Ref.updateAndGet(nextIdRef, (n) => n + 1n)
         const subscriptionId = toQuantityHex(idNum)
         const runner = effect {
           provide Transport = transport {
-            for try (const log of logStream(filter, { pollInterval })) {
+            for try (const log of logStream(filter, { pollInterval: interval })) {
               try PubSub.publish(bus, SubscriptionNotification.Log({ subscriptionId, log }))
             }
           }

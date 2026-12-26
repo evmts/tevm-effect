@@ -171,6 +171,11 @@ const program = Effect.scoped(
 
 ## Effect Streams
 
+Provide `withBlockPollInterval("25 millis")` when running a stream or starting
+a subscription to set the polling interval. An explicit `pollInterval` takes
+precedence. Without either override, block and log streams poll every 100 ms.
+`Evm.watchBlocks` and new-head and log subscriptions poll every 50 ms.
+
 - `blockStream` — historical backfill and live watching (`TestClock`-friendly, backpressure-aware).
   If the provider reports a height but returns `null` for its block, both `blockStream` and
   `Evm.watchBlocks` wait for the next poll and retry that height before delivering later blocks.
