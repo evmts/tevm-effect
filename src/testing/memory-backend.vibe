@@ -149,6 +149,11 @@ function toLightBlock(block: BlockObject<true>): BlockObject<false> {
   }
 }
 
+function storageKey(raw: string): string {
+  const key = raw.toLowerCase()
+  return /^0x[0-9a-f]{1,64}$/.test(key) ? "0x" + key.slice(2).padStart(64, "0") : key
+}
+
 function parseHexBigInt(input: unknown, fallback: bigint = 0n): bigint {
   return parseHexToBigInt(input, fallback)
 }
@@ -436,7 +441,7 @@ export const ZevmBackendMemory = Layer.succeed(ZevmBackend, {
       }
       if (method === "eth_getStorageAt") {
         const addr = String(params[0] ?? "").toLowerCase()
-        const slot = String(params[1] ?? "").toLowerCase()
+        const slot = storageKey(String(params[1] ?? ""))
         const acc = accounts.get(addr)
         return ok(acc?.storage.get(slot) ?? ZERO_HASH)
       }
@@ -572,7 +577,7 @@ export const ZevmBackendMemory = Layer.succeed(ZevmBackend, {
       }
       if (method === "zevm_setStorageAt" || method === "anvil_setStorageAt" || method === "hardhat_setStorageAt") {
         const acc = getOrCreateAccount(String(params[0] ?? ""))
-        acc.storage.set(String(params[1] ?? "").toLowerCase(), String(params[2] ?? ZERO_HASH) as Bytes32)
+        acc.storage.set(storageKey(String(params[1] ?? "")), String(params[2] ?? ZERO_HASH) as Bytes32)
         return ok(true)
       }
       if (method === "zevm_setChainId" || method === "anvil_setChainId") {
@@ -699,7 +704,7 @@ export const ZevmBackendMemory = Layer.succeed(ZevmBackend, {
         for (const [addr, wire] of Object.entries(stateDump.accounts)) {
           const storage = new Map<string, Bytes32>()
           for (const [sk, sv] of Object.entries(wire.storage)) {
-            storage.set(sk.toLowerCase(), sv)
+            storage.set(storageKey(sk), sv)
           }
           balances.mark(addr)
           accounts.set(addr.toLowerCase(), {

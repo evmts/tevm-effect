@@ -335,3 +335,30 @@ scenario("invalid positional parameters cannot trigger mining", async (rpc, raw)
   assert.equal(await raw({ ...mine, params: null }), null)
   assert.equal(await rpc("eth_blockNumber"), "0x0")
 })
+
+for (const method of ["zevm_setStorageAt", "anvil_setStorageAt", "hardhat_setStorageAt"]) {
+  scenario(method + " uses the same slot for short, padded and mixed-case keys", async rpc => {
+    const padded = "0x" + "ab".padStart(64, "0")
+    const first = "0x" + "11".repeat(32)
+    const second = "0x" + "22".repeat(32)
+    await rpc(method, from, "0xAb", first)
+    assert.equal(await rpc("eth_getStorageAt", from, padded), first)
+    await rpc(method, from, padded, second)
+    assert.equal(await rpc("eth_getStorageAt", from, "0x0AB"), second)
+    assert.equal(await rpc("eth_getStorageAt", from, "0xac"), "0x" + "00".repeat(32))
+    assert.equal(await rpc("eth_getStorageAt", to, padded), "0x" + "00".repeat(32))
+  })
+}
+
+scenario("legacy state imports normalize storage keys and preserve full-width slots", async rpc => {
+  const dump = JSON.parse(Buffer.from((await rpc("anvil_dumpState")).slice(2), "hex").toString())
+  const high = "0x" + "ff".repeat(32)
+  const low = "0x" + "00".repeat(32)
+  dump.accounts[from.toLowerCase()].storage = { "0x0": high, [high]: low }
+  await rpc("anvil_loadState", "0x" + Buffer.from(JSON.stringify(dump)).toString("hex"))
+  assert.equal(await rpc("eth_getStorageAt", from, low), high)
+  await rpc("anvil_setStorageAt", from, high, high)
+  assert.equal(await rpc("eth_getStorageAt", from, high), high)
+  const saved = JSON.parse(Buffer.from((await rpc("zevm_dumpState")).slice(2), "hex").toString())
+  assert.deepEqual(saved.accounts[from.toLowerCase()].storage, { [low]: high, [high]: high })
+})
