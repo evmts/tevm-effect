@@ -1,8 +1,8 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { SubscriptionManager, SubscriptionManagerLive, accountBalanceStream, testTransport, AnvilCommon, Evm, EvmLive, HttpTransport, Transport, ZevmBackend } from '@tevm/effect'
+import { SubscriptionManager, SubscriptionManagerLive, accountBalanceStream, testTransport, TransportError, withTransportCache, AnvilCommon, Evm, EvmLive, HttpTransport, Transport, ZevmBackend } from '@tevm/effect'
 import { toVoltaireTransport } from '@tevm/effect/voltaire'
-import { Effect, Layer, Stream } from 'effect'
+import { Deferred, Effect, Layer, Stream } from 'effect'
 import { FetchHttpClient } from 'effect/http'
 
 // Exercise the public layers after compilation. Effect defects must fail the test,
@@ -172,3 +172,227 @@ test('only one cancellation succeeds while a poll finalizer is still running', a
   assert.equal(starts, 2)
   assert.equal(stops, 2)
 })
+
+const HASH = '0x' + '11'.repeat(32)
+const BLOCK_A = '0x' + 'aa'.repeat(32)
+const BLOCK_B = '0x' + 'bb'.repeat(32)
+const TX = 'eth_getTransactionByHash'
+const RECEIPT = 'eth_getTransactionReceipt'
+
+const pendingTx = () => ({
+  hash: HASH, blockHash: null, blockNumber: null, transactionIndex: null,
+})
+const minedTx = (blockHash = BLOCK_A) => ({
+  hash: HASH, blockHash, blockNumber: '0x1', transactionIndex: '0x0',
+})
+const receipt = (blockHash = BLOCK_A) => ({
+  transactionHash: HASH, blockHash, blockNumber: '0x1',
+  transactionIndex: '0x0', status: '0x1',
+})
+
+// `state` is the remote node. Editing it directly simulates an external change.
+// The whole scenario runs under one provide, so it shares one cache.
+function scenario(options, initial, body) {
+  const state = { ...initial }
+  const calls = []
+  const inner = Layer.succeed(Transport, {
+    request: method => Effect.sync(() => {
+      calls.push(method)
+      return state[method] ?? null
+    }),
+    rpc: () => Effect.die(new Error('unexpected raw rpc')),
+  })
+  const layer = Layer.provide(withTransportCache(options), inner)
+  const count = method => calls.filter(m => m === method).length
+  const program = Effect.flatMap(Transport, transport =>
+    Effect.gen(function* () {
+      yield* body({
+        state,
+        count,
+        read: method => transport.request(method, [HASH]),
+        send: method => transport.request(method, []),
+      })
+    }))
+  return Effect.runPromise(Effect.provide(program, layer))
+}
+
+test('pending transaction is refetched after external mining, then cached', () =>
+  scenario({}, { [TX]: pendingTx() }, function* ({ state, count, read }) {
+    assert.deepEqual(yield* read(TX), pendingTx())
+
+    state[TX] = minedTx() // No mutation passes through this transport.
+    assert.deepEqual(yield* read(TX), minedTx())
+    assert.deepEqual(yield* read(TX), minedTx())
+    assert.equal(count(TX), 2)
+  }))
+
+for (const [method, value] of [[TX, minedTx()], [RECEIPT, receipt()]]) {
+  test(`${method}: null is not cached, confirmed result is`, () =>
+    scenario({}, {}, function* ({ state, count, read }) {
+      assert.equal(yield* read(method), null)
+      assert.equal(yield* read(method), null)
+      assert.equal(count(method), 2)
+
+      state[method] = value
+      assert.deepEqual(yield* read(method), value)
+      assert.deepEqual(yield* read(method), value)
+      assert.equal(count(method), 3)
+    }))
+}
+
+test('maxEntries: 0 disables caching for every cacheable read', () =>
+  scenario(
+    { maxEntries: 0 },
+    { [TX]: minedTx(), [RECEIPT]: receipt(), eth_chainId: '0x1' },
+    function* ({ count, read }) {
+      for (const method of [TX, RECEIPT, 'eth_chainId']) {
+        yield* read(method)
+        yield* read(method)
+        assert.equal(count(method), 2, method)
+      }
+    },
+  ))
+
+for (const mutation of ['eth_sendRawTransaction', 'evm_mine', 'anvil_reorg']) {
+  test(`${mutation} invalidates confirmed transactions and receipts`, () =>
+    scenario(
+      {},
+      { [TX]: minedTx(), [RECEIPT]: receipt(), [mutation]: '0x1' },
+      function* ({ state, count, read, send }) {
+        yield* read(TX)
+        yield* read(RECEIPT)
+        state[TX] = minedTx(BLOCK_B)
+        state[RECEIPT] = receipt(BLOCK_B)
+
+        // Still cached, which proves the mutation causes the refetch.
+        assert.equal((yield* read(TX)).blockHash, BLOCK_A)
+        assert.equal((yield* read(RECEIPT)).blockHash, BLOCK_A)
+
+        assert.equal(yield* send(mutation), '0x1')
+        assert.equal((yield* read(TX)).blockHash, BLOCK_B)
+        assert.equal((yield* read(RECEIPT)).blockHash, BLOCK_B)
+        assert.equal(count(TX), 2)
+        assert.equal(count(RECEIPT), 2)
+        assert.equal(count(mutation), 1)
+      },
+    ))
+}
+
+test('evm_revert exposes null instead of stale confirmed results', () =>
+  scenario(
+    {},
+    { [TX]: minedTx(), [RECEIPT]: receipt(), evm_revert: true },
+    function* ({ state, read, send }) {
+      yield* read(TX)
+      yield* read(RECEIPT)
+      state[TX] = null
+      state[RECEIPT] = null
+
+      assert.equal(yield* send('evm_revert'), true)
+      assert.equal(yield* read(TX), null)
+      assert.equal(yield* read(RECEIPT), null)
+    },
+  ))
+
+const invalidations = {
+  'request mutation': t => t.request('evm_mine'),
+  'raw rpc': t => t.rpc(JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'evm_mine', params: [] })),
+}
+
+for (const [name, invalidate] of Object.entries(invalidations)) {
+  for (const first of ['read', 'mutation']) {
+    test(`cache discards a stale read overlapping a ${name} when the ${first} starts first`, async () => {
+      const barrier = () => Effect.runPromise(Deferred.make())
+      const readStarted = await barrier()
+      const mutationStarted = await barrier()
+      const releaseRead = await barrier()
+      let value = 'before'
+      let reads = 0
+
+      const inner = testTransport(method => Effect.gen(function* () {
+        if (method === 'evm_mine') {
+          yield* Deferred.succeed(mutationStarted, undefined)
+          yield* Deferred.await(readStarted)
+          value = 'after'
+          return true
+        }
+        reads++
+        const snapshot = value
+        yield* Deferred.succeed(readStarted, undefined)
+        yield* Deferred.await(releaseRead)
+        return snapshot
+      }))
+
+      const program = Effect.gen(function* () {
+        const transport = yield* Transport
+        const read = () => transport.request('net_version')
+
+        const [inFlight] = yield* Effect.all([
+          Effect.gen(function* () {
+            if (first === 'mutation') yield* Deferred.await(mutationStarted)
+            return yield* read()
+          }),
+          Effect.gen(function* () {
+            if (first === 'read') yield* Deferred.await(readStarted)
+            yield* invalidate(transport)
+            // Invalidation has finished; let the stale read complete.
+            yield* Deferred.succeed(releaseRead, undefined)
+          }),
+        ], { concurrency: 'unbounded' })
+
+        return [inFlight, yield* read(), yield* read()]
+      })
+
+      assert.deepEqual(
+        await run(program, Layer.provide(withTransportCache(), inner)),
+        { result: ['before', 'after', 'after'] },
+      )
+      assert.equal(reads, 2) // The fresh value is still cached.
+    })
+  }
+}
+
+
+for (const [method, raw] of [
+  ['wallet_switchEthereumChain', false], ['debug_setHead', false],
+  ['evm_mine', false], ['evm_mine', true],
+]) {
+  test('cache clears after ' + method + (raw ? ' via raw rpc' : ' via request'), async () => {
+    let current = '1'
+    const inner = testTransport(action => Effect.suspend(() => {
+      if (action === 'net_version') return Effect.succeed(current)
+      current = '2'
+      // The node applied the update but the transport lost the reply.
+      return action === 'evm_mine'
+        ? Effect.fail(new TransportError({ transport: 'test', method, message: 'lost reply' }))
+        : Effect.succeed(true)
+    }))
+    const program = Effect.gen(function* () {
+      const transport = yield* Transport
+      const read = () => transport.request('net_version')
+      assert.equal(yield* read(), '1')
+      const update = raw
+        ? transport.rpc(JSON.stringify({ jsonrpc: '2.0', id: 1, method }))
+        : transport.request(method)
+      if (method === 'evm_mine') {
+        assert.equal((yield* Effect.flip(update))._tag, 'TransportError')
+      } else {
+        yield* update
+      }
+      return yield* read()
+    })
+    assert.deepEqual(await run(program, Layer.provide(withTransportCache(), inner)), { result: '2' })
+  })
+}
+
+test('cache evicts the oldest key at capacity', () =>
+  scenario({ maxEntries: 2 }, { net_version: '1', eth_chainId: '0x1', web3_clientVersion: 'test' },
+    function* ({ read, count }) {
+      yield* read('net_version')
+      yield* read('eth_chainId')
+      yield* read('web3_clientVersion')
+      yield* read('eth_chainId')
+      yield* read('net_version')
+      assert.equal(count('net_version'), 2)
+      assert.equal(count('eth_chainId'), 1)
+    }))

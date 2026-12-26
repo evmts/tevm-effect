@@ -117,6 +117,11 @@ out of order. Missing, duplicate or unexpected responses fail the batch. Callers
 remain responsible for method-specific result types. Raw `rpc` passes through
 notification and response payloads without these checks.
 
+`withTransportCache()` stores up to 512 entries by default. Set `maxEntries: 0` to
+disable caching. A transaction or receipt needs both a block hash and block number
+before it can be cached. Mutation requests and raw RPC clear the cache even when a reply is lost. Reads already in progress still return to their callers but cannot refill
+the cleared cache. Use an uncached transport to track external reorganizations.
+
 ## ZEVM Full-Client (`flat_lsm`) Storage Options
 
 `NativeNodeConfig` (exported from `@tevm/effect`) exposes ZEVM's persistent full-client options, and `ZevmBackendNode` (`@tevm/effect/platform/node`) forwards every set field to `@evmts/zevm`'s `NativeNode` constructor inside an Effect `Scope`:

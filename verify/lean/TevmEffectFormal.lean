@@ -482,4 +482,21 @@ theorem abi_event_topics (topics indexed i : Nat) (len : topics = indexed + 1) :
     i < indexed ↔ 0 < i + 1 ∧ i + 1 < topics := by
   omega
 
+/-- One cache key. Invalidation advances the generation and drops the entry.
+    A concurrent miss can only fill an empty slot in its starting generation. -/
+def fillCache (started current : Nat) (entry : Option Nat) (result : Nat) : Option Nat :=
+  if started = current ∧ entry = none then some result else entry
+
+theorem stale_fill_ignored (started current result : Nat) (entry : Option Nat)
+    (cleared : started < current) : fillCache started current entry result = entry := by
+  simp [fillCache, Nat.ne_of_lt cleared]
+
+theorem concurrent_fill_preserved (start current earlier later : Nat) :
+    fillCache start current (some earlier) later = some earlier := by
+  simp [fillCache]
+
+theorem fresh_miss_cached (current result : Nat) :
+    fillCache current current none result = some result := by
+  simp [fillCache]
+
 end TevmEffectFormal

@@ -4,6 +4,8 @@ import {
   AbiCodec,
   AbiCodecZevm,
   testTransport,
+  Transport,
+  withTransportCache,
   AnvilCommon,
   ethCall,
   getBalance,
@@ -271,6 +273,27 @@ async function main() {
       )
     }).pipe(Effect.provide(PostQuantumCryptoLive)),
   )
+
+  // Keep one cache through warmup and measurement, including the first miss.
+  let upstream = 0
+  const cached = Layer.provide(withTransportCache(), testTransport(() => Effect.sync(() => {
+    upstream++
+    return { blockNumber: "0x1", blockHash: "0xab" }
+  })))
+  await Effect.runPromise(
+    Effect.gen(function* () {
+      const transport = yield* Transport
+      const read = () => transport.request("eth_getTransactionByHash", ["0x01"])
+      results.push(
+        yield* Effect.promise(() =>
+          measureAsync("confirmed transaction cache", "us/op", 3, smoke ? 10 : 40, smoke ? 50 : 500, async () => {
+            await Effect.runPromise(read())
+          }),
+        ),
+      )
+    }).pipe(Effect.provide(cached)),
+  )
+  if (upstream !== 1) throw new Error("Expected one cache miss")
 
   // Decode through the built-in service. Acquire the layer outside the timed loop.
   const abi = [{ type: "function", name: "f", outputs: [{ type: "uint8" }, { type: "bool" }] }]

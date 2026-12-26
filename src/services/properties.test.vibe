@@ -261,3 +261,41 @@ describe("static ABI words", () => {
     },
   )
 })
+
+describe("transaction cache", () => {
+  it.effect.prop(
+    "a pending transaction can change remotely, then its inclusion is cached until mutation",
+    { seed: NonNegativeSafeInt },
+    effect ({ seed }) => {
+      const pendingReads = seed % 9
+      let requests = 0
+      let height = 1
+      const layer = Layer.provide(
+        withTransportCache(),
+        testTransport(effect (method) => {
+          if (method === "evm_mine") {
+            height++
+            return true
+          }
+          requests++
+          if (requests <= pendingReads) return { blockNumber: null, blockHash: null }
+          return { blockNumber: toQuantityHex(height), blockHash: "0xab" }
+        }),
+      )
+      provide layer {
+        const transport = try Transport
+        for (let i = 0; i < pendingReads + 2; i++) {
+          const tx = try transport.request<{ blockNumber: string | null }>("eth_getTransactionByHash", ["0x01"])
+          const expected = i < pendingReads ? null : "0x1"
+          try Effect.try(() => assert.strictEqual(tx.blockNumber, expected))
+        }
+        try transport.request("evm_mine")
+        const next = try transport.request<{ blockNumber: string }>("eth_getTransactionByHash", ["0x01"])
+        try Effect.try(() => {
+          assert.strictEqual(next.blockNumber, "0x2")
+          assert.strictEqual(requests, pendingReads + 2)
+        })
+      }
+    },
+  )
+})

@@ -19,6 +19,8 @@ const CACHEABLE_METHODS = new Set<string>([
 function isMutatingMethod(method: string): boolean {
   return (
     method.startsWith("eth_send")
+    || method.startsWith("wallet_")
+    || method === "debug_setHead"
     || method.startsWith("zevm_")
     || method.startsWith("anvil_")
     || method.startsWith("hardhat_")
@@ -28,8 +30,19 @@ function isMutatingMethod(method: string): boolean {
   )
 }
 
+function cacheableResult(method: string, value: unknown): boolean {
+  if (value === null || value === undefined) return false
+  if (method !== "eth_getTransactionByHash" && method !== "eth_getTransactionReceipt") return true
+  // A remote miner can confirm a transaction without a local mutation.
+  return (
+    typeof value === "object"
+    && "blockHash" in value && typeof value.blockHash === "string"
+    && "blockNumber" in value && typeof value.blockNumber === "string"
+  )
+}
+
 export interface TransportCacheOptions {
-  /** Maximum cached entries before oldest entries are evicted. Defaults to 512. */
+  /** Maximum cached entries before oldest entries are evicted. Defaults to 512. Zero disables caching. */
   readonly maxEntries?: number
   /** Additional method names eligible for caching. */
   readonly extraMethods?: readonly string[]
@@ -37,8 +50,8 @@ export interface TransportCacheOptions {
 
 /**
  * Wrap any injected `Transport` with an Effect `Ref`-backed read-through cache.
- * Caches immutable responses (skipping `null` receipts/txs) and automatically clears
- * cache entries when mutating methods (`zevm_*`, `eth_send*`, etc.) execute.
+ * Caches immutable responses (skipping null or pending receipts/transactions) and automatically clears
+ * entries on every exit from mutating methods or raw RPC. External reorgs are not observed.
  */
 export function withTransportCache(options: TransportCacheOptions = {}) {
   const maxEntries = options.maxEntries ?? 512
@@ -51,46 +64,50 @@ export function withTransportCache(options: TransportCacheOptions = {}) {
     Transport,
     effect {
       const inner = try Transport
-      const cacheRef = try Ref.make(new Map<string, unknown>())
+      const cacheRef = try Ref.make({ generation: 0, entries: new Map<string, unknown>() })
+      const invalidate = Ref.update(cacheRef, ({ generation }) => ({
+        generation: generation + 1,
+        entries: new Map<string, unknown>(),
+      }))
 
       return {
         effect request<T = unknown>(method: string, params: readonly unknown[] = []) {
           if (isMutatingMethod(method)) {
-            const res = try inner.request<T>(method, params)
-            try Ref.set(cacheRef, new Map<string, unknown>())
-            return res
+            // The node may apply a change even if we never receive the reply.
+            return try Effect.ensuring(inner.request<T>(method, params), invalidate)
           }
 
-          if (!allowed.has(method)) {
+          if (!(maxEntries >= 1) || !allowed.has(method)) {
             return try inner.request<T>(method, params)
           }
 
           const keyStr = (stringifyJson([method, params])) catch () => ""
+          const { generation, entries } = try Ref.get(cacheRef)
           if (keyStr.length > 0) {
-            const existing = (try Ref.get(cacheRef)).get(keyStr)
+            const existing = entries.get(keyStr)
             if (existing !== undefined) {
               return existing as T
             }
           }
 
           const value = try inner.request<T>(method, params)
-          if (keyStr.length > 0 && value !== null && value !== undefined) {
-            try Ref.update(cacheRef, (map) => {
-              const next = new Map(map)
+          if (keyStr.length > 0 && cacheableResult(method, value)) {
+            try Ref.update(cacheRef, (state) => {
+              // A mutation or another fill may have completed during this request.
+              if (state.generation !== generation || state.entries.has(keyStr)) return state
+              const next = new Map(state.entries)
               if (next.size >= maxEntries) {
                 const firstKey = next.keys().next().value
                 if (firstKey !== undefined) next.delete(firstKey)
               }
               next.set(keyStr, value)
-              return next
+              return { generation, entries: next }
             })
           }
           return value
         },
         effect rpc(rawJson: string) {
-          const res = try inner.rpc(rawJson)
-          try Ref.set(cacheRef, new Map<string, unknown>())
-          return res
+          return try Effect.ensuring(inner.rpc(rawJson), invalidate)
         },
       }
     },
