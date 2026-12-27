@@ -1,0 +1,49 @@
+import { TransportError } from "../errors.vibe"
+import { Transport } from "../services/transport.vibe"
+import type { Address } from "../types.vibe"
+
+// A backend tracks impersonation as a set. Serialize starts and stops only,
+// so nested and concurrent bodies can share one lease without blocking each other.
+function makeLeases() {
+  return { lock: Semaphore.makeUnsafe(1), counts: new Map<string, number>() }
+}
+
+const leases = new WeakMap<object, ReturnType<typeof makeLeases>>()
+
+export effect function acquireImpersonation(address: Address): void!TransportError!(Transport | Scope.Scope) {
+  const transport = try Transport
+  const key = address.toLowerCase()
+  const state = leases.get(transport) ?? makeLeases()
+  leases.set(transport, state)
+
+  try acquireRelease(
+    state.lock.withPermit(
+      effect {
+        const count = state.counts.get(key) ?? 0
+        if (count === 0) {
+          const started = try transport.request<boolean>("zevm_impersonateAccount", [address])
+          if (!started) {
+            throw new TransportError({
+              transport: "impersonation",
+              method: "zevm_impersonateAccount",
+              message: "Failed to start account impersonation",
+            })
+          }
+        }
+        state.counts.set(key, count + 1)
+      },
+    ),
+    () =>
+      state.lock.withPermit(
+        effect {
+          const count = state.counts.get(key) ?? 0
+          if (count > 1) {
+            state.counts.set(key, count - 1)
+          } else {
+            state.counts.delete(key)
+            try Effect.ignore(transport.request<boolean>("zevm_stopImpersonatingAccount", [address]))
+          }
+        },
+      ),
+  )
+}

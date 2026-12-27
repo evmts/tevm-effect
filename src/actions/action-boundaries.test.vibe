@@ -1,0 +1,159 @@
+import { assert, describe, it } from "@effect/vitest"
+import { TestClock } from "effect/testing"
+import {
+  AnvilCommon,
+  classifyRpcError,
+  getBlockByNumber,
+  sendTransaction,
+  SignerImpersonated,
+  stringifyJson,
+  tevmAddBalance,
+  tevmRevert,
+  tevmSetAccount,
+  tevmSetBalance,
+  tevmSnapshot,
+  testTransport,
+  TevmCoreLive,
+  TransportError,
+  withImpersonation,
+  withSnapshot,
+} from "../index.vibe"
+import { DEFAULT_DEV_ACCOUNTS, ZevmBackendMemory } from "../testing/index.vibe"
+
+const MemoryTevm = Layer.provideMerge(
+  TevmCoreLive,
+  Layer.merge(AnvilCommon, ZevmBackendMemory),
+)
+
+describe("Action boundaries and scoped mutations", () => {
+  it.effect("keeps impersonating until the last withImpersonation scope for an address exits", effect () => {
+    provide MemoryTevm {
+      const whale = "0x000000000000000000000000000000000000beef" as const
+      const recipient = DEFAULT_DEV_ACCOUNTS[2]
+      try tevmSetBalance(whale, 10_000n)
+
+      const nested = try withImpersonation(
+        whale,
+        effect {
+          try withImpersonation(whale, Effect.void)
+          provide SignerImpersonated(whale) {
+            try Effect.void
+          }
+          return try sendTransaction({ from: whale, to: recipient, value: 1n })
+        },
+      )
+      try Effect.try(() => assert.strictEqual(nested.startsWith("0x"), true))
+
+      const shorter = fork withImpersonation(whale, sleep("10 millis"))
+      const longer = fork withImpersonation(
+        whale,
+        effect {
+          try sleep("20 millis")
+          return try sendTransaction({ from: whale, to: recipient, value: 1n })
+        },
+      )
+      try TestClock.adjust("10 millis")
+      try join shorter
+      try TestClock.adjust("10 millis")
+      const overlapping = try join longer
+      try Effect.try(() => assert.strictEqual(overlapping.startsWith("0x"), true))
+
+      const afterTag = sendTransaction({ from: whale, to: recipient, value: 1n }) catch (e) => e._tag
+      try Effect.try(() => assert.strictEqual(afterTag, "TransportError"))
+    }
+  })
+
+  it.effect("does not release a refused impersonation and allows a later retry", effect () => {
+    const calls: string[] = []
+    const mock = testTransport(effect (method) => {
+      calls.push(method)
+      return calls.length > 1
+    })
+    provide mock {
+      const address = DEFAULT_DEV_ACCOUNTS[0]
+      const failed = withImpersonation(address, Effect.void) catch (e) => e._tag
+      try Effect.try(() => assert.strictEqual(failed, "TransportError"))
+      try withImpersonation(address, Effect.void)
+      try Effect.try(() =>
+        assert.deepStrictEqual(calls, [
+          "zevm_impersonateAccount",
+          "zevm_impersonateAccount",
+          "zevm_stopImpersonatingAccount",
+        ])
+      )
+    }
+  })
+
+  it.effect("reports a failed withSnapshot rollback without masking a body failure", effect () => {
+    error Boom
+
+    provide MemoryTevm {
+      const first = try tevmSnapshot()
+      // Reverting an older snapshot invalidates the one withSnapshot took
+      const rollbackTag = Effect.as(withSnapshot(tevmRevert(first)), "ok") catch (e) => e._tag
+      try Effect.try(() => assert.strictEqual(rollbackTag, "TransportError"))
+
+      const second = try tevmSnapshot()
+      const bodyTag = withSnapshot(
+        effect {
+          try tevmRevert(second)
+          throw new Boom()
+        },
+      ) catch (e) => e._tag
+      try Effect.try(() => assert.strictEqual(bodyTag, "Boom"))
+    }
+  })
+
+  it.effect("classifies a revert that mentions the gas limit as ExecutionRevertedError", effect () => {
+    const reverted = classifyRpcError("eth_call", {
+      code: -32000,
+      message: "execution reverted: gas limit too low",
+      data: "0x08c379a0",
+    })
+    const data = reverted._tag === "ExecutionRevertedError" ? reverted.data : undefined
+    const capped = classifyRpcError("eth_call", { code: -32000, message: "gas limit exceeds cap" })
+    try Effect.try(() => assert.strictEqual(data, "0x08c379a0"))
+    try Effect.try(() => assert.strictEqual(capped._tag, "GasCapExceededError"))
+  })
+
+  it.effect("fails stringifyJson with CodecError when a value has no JSON representation", effect () => {
+    for (const value of [undefined, () => 1, Symbol("x")]) {
+      const tag = stringifyJson(value) catch (e) => e._tag
+      try Effect.try(() => assert.strictEqual(tag, "CodecError"))
+    }
+    const json = try stringifyJson(null)
+    try Effect.try(() => assert.strictEqual(json, "null"))
+  })
+
+  it.effect("propagates transport errors during rollback", effect () => {
+    const failure = new TransportError({ transport: "test", message: "failed rollback" })
+    const mock = testTransport(effect (method) => {
+      if (method === "zevm_revert") throw failure
+      return "0x1"
+    })
+    provide mock {
+      const result = withSnapshot(Effect.void) catch (e) => e === failure
+      try Effect.try(() => assert.strictEqual(result, true))
+    }
+  })
+
+  it.effect("rejects invalid numeric quantities before any request", effect () => {
+    const sent: string[] = []
+    const mock = testTransport(effect (method) => {
+      sent.push(method)
+      return true
+    })
+    provide mock {
+      const address = DEFAULT_DEV_ACCOUNTS[0]
+      const set = tevmSetBalance(address, -1n) catch (e) => e.code
+      const add = tevmAddBalance(address, -5n) catch (e) => e.code
+      const update = tevmSetAccount({ address, balance: 1n, nonce: -1 }) catch (e) => e.code
+      try Effect.try(() => assert.deepStrictEqual([set, add, update], [-32602, -32602, -32602]))
+      for (const n of [NaN, Infinity, -1, 1.5, Number.MAX_SAFE_INTEGER + 1]) {
+        const code = getBlockByNumber(n) catch (e) => e.code
+        try Effect.try(() => assert.strictEqual(code, -32602))
+      }
+      try Effect.try(() => assert.deepStrictEqual(sent, []))
+    }
+  })
+})

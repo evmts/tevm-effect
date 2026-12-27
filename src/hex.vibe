@@ -127,7 +127,7 @@ export effect function parseJson(raw: string): unknown!JsonRpcParseError {
 
 /** Safely serialize a value to JSON inside Effect, failing with CodecError. */
 export effect function stringifyJson(value: unknown): string!CodecError {
-  return try Effect.try({
+  const json = try Effect.try({
     try: () => JSON.stringify(value),
     catch: (cause) =>
       new CodecError({
@@ -136,4 +136,11 @@ export effect function stringifyJson(value: unknown): string!CodecError {
         cause,
       }),
   })
+  if (json === undefined) {
+    throw new CodecError({
+      operation: "stringifyJson",
+      message: "Value has no JSON representation",
+    })
+  }
+  return json
 }

@@ -38,6 +38,9 @@ import type {
   StateDump,
 } from "../types.vibe"
 
+import { acquireImpersonation } from "./impersonation.vibe"
+import { validateQuantity } from "./quantity.vibe"
+
 // Call / Execution
 
 /**
@@ -98,6 +101,8 @@ export effect function tevmGetAccount(
  * Preserves unspecified fields by performing individual ZEVM mutations.
  */
 export effect function tevmSetAccount(params: SetAccountParams): void!TransportError!Transport {
+  try validateQuantity("zevm_setBalance", params.balance)
+  try validateQuantity("zevm_setNonce", params.nonce)
   const transport = try Transport
   if (params.balance !== undefined) {
     try transport.request<boolean>("zevm_setBalance", [params.address, toQuantityHex(params.balance)])
@@ -119,6 +124,7 @@ export effect function tevmSetBalance(
   address: Address,
   balance: bigint | QuantityHex,
 ): boolean!TransportError!Transport {
+  try validateQuantity("zevm_setBalance", balance)
   const transport = try Transport
   return try transport.request<boolean>("zevm_setBalance", [address, toQuantityHex(balance)])
 }
@@ -127,6 +133,7 @@ export effect function tevmAddBalance(
   address: Address,
   delta: bigint | QuantityHex,
 ): boolean!TransportError!Transport {
+  try validateQuantity("zevm_addBalance", delta)
   const transport = try Transport
   return try transport.request<boolean>("zevm_addBalance", [address, toQuantityHex(delta)])
 }
@@ -140,6 +147,7 @@ export effect function tevmSetNonce(
   address: Address,
   nonce: bigint | number | QuantityHex,
 ): boolean!TransportError!Transport {
+  try validateQuantity("zevm_setNonce", nonce)
   const transport = try Transport
   return try transport.request<boolean>("zevm_setNonce", [address, toQuantityHex(nonce)])
 }
@@ -157,6 +165,7 @@ export effect function tevmDeal(
   address: Address,
   value: bigint | QuantityHex,
 ): boolean!TransportError!Transport {
+  try validateQuantity("zevm_deal", value)
   const transport = try Transport
   return try transport.request<boolean>("zevm_deal", [address, toQuantityHex(value)])
 }
@@ -166,6 +175,7 @@ export effect function tevmDealErc20(
   address: Address,
   value: bigint | QuantityHex,
 ): boolean!TransportError!Transport {
+  try validateQuantity("zevm_dealErc20", value)
   const transport = try Transport
   return try transport.request<boolean>("zevm_dealErc20", [token, address, toQuantityHex(value)])
 }
@@ -176,6 +186,7 @@ export effect function tevmSetErc20Allowance(
   spender: Address,
   value: bigint | QuantityHex,
 ): boolean!TransportError!Transport {
+  try validateQuantity("zevm_setErc20Allowance", value)
   const transport = try Transport
   return try transport.request<boolean>("zevm_setErc20Allowance", [
     token,
@@ -295,26 +306,29 @@ export effect function tevmRevert(
   return true
 }
 
+effect function rollbackSnapshot(snapshotId: QuantityHex): void!TransportError!Transport {
+  const transport = try Transport
+  const reverted = try transport.request<boolean>("zevm_revert", [snapshotId])
+  if (!reverted) {
+    throw new TransportError({
+      transport: "withSnapshot",
+      method: "zevm_revert",
+      message: `Snapshot ${snapshotId} could not be reverted`,
+    })
+  }
+}
+
 /**
- * Effect-native scoped snapshot: takes a ZEVM snapshot before running `body`,
- * and guarantees reverting to that snapshot when the scope exits — even on failure
- * or fiber interruption! Ideal for isolated tests and speculative simulations.
+ * Attempt rollback on success, failure and interruption. A failed rollback fails
+ * a successful body, while a failed body retains its original error.
  */
 export effect function withSnapshot<A, E, R>(
   body: A!E!R,
 ): A!(E | TransportError)!(R | Transport) {
-  return try scoped(
-    effect {
-      const snapshotId = try acquireRelease(tevmSnapshot(), (id) =>
-        Effect.ignore(
-          effect {
-            const transport = try Transport
-            try transport.request<boolean>("zevm_revert", [id])
-          },
-        ))
-      void snapshotId
-      return try body
-    },
+  return try Effect.acquireUseRelease(
+    tevmSnapshot(),
+    () => scoped(body),
+    (id, exit) => exit._tag === "Success" ? rollbackSnapshot(id) : Effect.ignore(rollbackSnapshot(id)),
   )
 }
 
@@ -337,7 +351,7 @@ export effect function tevmAutoImpersonateAccount(enabled: boolean): boolean!Tra
 
 /**
  * Effect-native scoped impersonation: impersonates `address` for the duration of `body`
- * and guarantees calling `zevm_stopImpersonatingAccount` on exit, failure, or interruption.
+ * and stops impersonating when the last scope for this transport and address exits.
  */
 export effect function withImpersonation<A, E, R>(
   address: Address,
@@ -345,7 +359,7 @@ export effect function withImpersonation<A, E, R>(
 ): A!(E | TransportError)!(R | Transport) {
   return try scoped(
     effect {
-      try acquireRelease(tevmImpersonateAccount(address), () => Effect.ignore(tevmStopImpersonatingAccount(address)))
+      try acquireImpersonation(address)
       return try body
     },
   )

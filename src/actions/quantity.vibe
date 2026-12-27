@@ -1,0 +1,19 @@
+import { TransportError } from "../errors.vibe"
+
+/** Check numeric arguments before formatting or starting a batch of account mutations. */
+export effect function validateQuantity(
+  method: string,
+  value: bigint | number | string | undefined,
+): void!TransportError {
+  if (
+    (typeof value === "bigint" && value < 0n)
+    || (typeof value === "number" && (!Number.isSafeInteger(value) || value < 0))
+  ) {
+    throw new TransportError({
+      transport: "actions",
+      method,
+      code: -32602,
+      message: "Expected a non-negative bigint or safe integer",
+    })
+  }
+}

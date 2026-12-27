@@ -125,16 +125,30 @@ function assertValidZevmModule(mod: Partial<RawZevmModule>, source: string): ass
   }
 }
 
+function isLegacyBinding(mod: Pick<RawZevmModule, "version">): boolean {
+  try {
+    return mod.version() === "0.1.0"
+  } catch {
+    // A missing or failing version query cannot establish eligibility for a retry.
+    return false
+  }
+}
+
 export function createNativeNodeWithFallback(
-  mod: RawZevmModule,
+  mod: Pick<RawZevmModule, "NativeNode" | "version">,
   config: RawZevmNativeConfig,
   hasFullClientConfig: boolean,
 ): RawZevmNativeNode {
   try {
     return new mod.NativeNode(config)
   } catch (err) {
-    // @evmts/zevm@0.1.0 only accepts `chain_id` and rejects `hardfork`.
-    if (!hasFullClientConfig && config.hardfork !== undefined) {
+    // Both versions report ZEVM_INIT_FAILED. Only 0.1.0 rejects the hardfork key itself.
+    if (
+      !hasFullClientConfig && config.hardfork !== undefined &&
+      err instanceof Error && "code" in err && err.code === "ZEVM_INIT_FAILED" &&
+      err.message === "invalid node configuration or native initialization failed" &&
+      isLegacyBinding(mod)
+    ) {
       const fallback: { chain_id?: number } = {}
       if (config.chain_id !== undefined) fallback.chain_id = config.chain_id
       return new mod.NativeNode(fallback)

@@ -11,6 +11,7 @@ import {
   toQuantityHex,
 } from "../hex.vibe"
 import { Transport } from "../services/transport.vibe"
+import { validateQuantity } from "./quantity.vibe"
 import type {
   AccessListResult,
   Address,
@@ -226,6 +227,7 @@ export effect function getBlockByNumber<TFull extends boolean = false>(
   block: BlockSelector = "latest",
   fullTransactions?: TFull,
 ): (BlockObject<TFull> | null)!TransportError!Transport {
+  try validateQuantity("eth_getBlockByNumber", block)
   const transport = try Transport
   return try transport.request<BlockObject<TFull> | null>("eth_getBlockByNumber", [
     formatBlockSelector(block),

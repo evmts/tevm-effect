@@ -138,7 +138,7 @@ the cleared cache. Use an uncached transport to track external reorganizations.
 | `genesisAllocPath` | `genesis_alloc_path` | `string` | Path to a JSON genesis allocation file |
 | `allowEngineMethods` | `allow_engine_methods` | `boolean` | Enable `engine_*` consensus JSON-RPC methods on the node |
 
-`EvmLive` creates its node with `{ chainId, hardfork }` from `Common`. To open a persistent `flat_lsm` full client, call `ZevmBackend.createNode(config)` inside a `Scope` (or wrap `ZevmBackendNode` in a custom Layer). When none of the full-client fields are specified, `ZevmBackendNode` automatically falls back to `{ chain_id }` on `@evmts/zevm@0.1.0` builds that reject `hardfork`; passing any full-client option forwards the full config directly and requires a `flat_lsm`-capable `@evmts/zevm` build (fails with `ZevmBindingError` otherwise).
+`EvmLive` creates its node with `{ chainId, hardfork }` from `Common`. To open a persistent `flat_lsm` full client, call `ZevmBackend.createNode(config)` inside a `Scope` (or wrap `ZevmBackendNode` in a custom Layer). When none of the full-client fields are specified, `ZevmBackendNode` automatically falls back to `{ chain_id }` only for the `ZEVM_INIT_FAILED` configuration error from `@evmts/zevm@0.1.0`, which rejects the `hardfork` key. Later versions propagate constructor errors without dropping the requested fork. Passing any full-client option forwards the full config directly and requires a `flat_lsm`-capable `@evmts/zevm` build (fails with `ZevmBindingError` otherwise).
 
 ```ts
 import { Effect } from "effect"
@@ -198,8 +198,9 @@ a nonmatching signature.
 
 ## Scoped Mutations, Contracts & Typed Errors
 
-- **`withSnapshot(effect)`**: Takes a ZEVM snapshot and guarantees `zevm_revert` on normal completion, typed error, or fiber interruption.
-- **`withImpersonation(address, effect)`** & **`SignerImpersonated(address)`**: Automatically stops impersonating on `Scope` exit.
+- **`withSnapshot(effect)`**: Attempts rollback on success, failure or interruption. If rollback fails after success, the caller receives a `TransportError`. If the body failed, its original error takes precedence.
+- **`withImpersonation(address, effect)`** & **`SignerImpersonated(address)`**: Overlapping scopes for one address on the same `Transport` share impersonation until the last scope exits.
+- **Numeric quantities** in account mutations and `getBlockByNumber` must be non-negative bigints or safe integers. Invalid numbers fail locally with `TransportError` code `-32602`.
 - **Bound Contracts**: `bindContract({ address, abi })` returns `{ read, write, events }` as Effects over `Transport | AbiCodec`.
 - **Typed Error Hierarchy**: Every expected failure maps to a tagged error in `TevmError` (`ZevmBindingError`, `NodeClosedError`, `InvalidConfigError`, `TransportError`, `StorageError`, `CodecError`, `SnapshotNotFoundError`, `TransactionNotFoundError`, `BlockNotFoundError`, `ReceiptTimeoutError`, and `RpcError` variants such as `ExecutionRevertedError`, `ModeUnsupportedError`, `LightNotReadyError`, `ProofVerificationError`, `MalformedUpstreamProofError`, and `GasCapExceededError`).
 - **Revert Decoding**: `decodeRevertReason` + `formatRevertReason` (`ErrorString`, `Panic`, ABI `Custom`, `Raw`) powered by `@tevm/voltaire`.

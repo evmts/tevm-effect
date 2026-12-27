@@ -182,15 +182,16 @@ export function classifyRpcError(method: string, payload: RawJsonRpcError): RpcE
   if (code === -32015) {
     return new MalformedUpstreamProofError({ method, message })
   }
-  if (code === -32000 && message.toLowerCase().includes("gas limit")) {
-    return new GasCapExceededError({ method, message })
-  }
-  if (code === 3 || message.toLowerCase().includes("revert")) {
+  const lowerMessage = message.toLowerCase()
+  if (code === 3 || lowerMessage.includes("revert")) {
     return new ExecutionRevertedError({
       method,
       message,
       data: typeof data === "string" ? data : undefined,
     })
+  }
+  if (code === -32000 && lowerMessage.includes("gas limit")) {
+    return new GasCapExceededError({ method, message })
   }
   return new JsonRpcInternalError({ method, code, message, data })
 }
