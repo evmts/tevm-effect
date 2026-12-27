@@ -1,4 +1,6 @@
 import { performance } from "node:perf_hooks"
+import { balanceHistory } from "../dist/testing/balance-history.js"
+import { admit, pendingNonce, queuedCount, settle } from "../dist/testing/transaction-pool.js"
 import { Effect, Layer } from "effect"
 import {
   AbiCodec,
@@ -118,8 +120,46 @@ async function measureAsync(
 
 const MemoryTevm = Layer.provideMerge(TevmCoreLive, Layer.merge(AnvilCommon, ZevmBackendMemory))
 
+function memoryWorkloads(): BenchResult[] {
+  const sender = DEFAULT_DEV_ACCOUNTS[0]
+  const receiver = DEFAULT_DEV_ACCOUNTS[1]
+  const pending = Array.from({ length: 64 }, (_, i) => ({ from: sender, nonce: BigInt(i), value: 1n }))
+  const reversed = [...pending].reverse()
+  const gap = pending.filter(tx => tx.nonce !== 31n)
+  const accounts = new Map([[sender.toLowerCase(), { balance: 0n }]])
+  const history = balanceHistory(accounts)
+  for (let i = 0; i < 1024; i++) {
+    accounts.set(sender.toLowerCase(), { balance: BigInt(i) })
+    history.mark(sender)
+    history.seal(i * 3)
+  }
+  let cursor = 0
+  const measure = (name: string, check: () => boolean) =>
+    measureSync(name, "us/op", smoke ? 2 : 5, smoke ? 6 : 20, smoke ? 20 : 200, () => {
+      if (!check()) throw new Error(name + " returned an incorrect result")
+    })
+  return [
+    measure("pool: first free nonce", () => pendingNonce(pending, sender, 0n) === 64n),
+    measure("pool: queue depth after gap", () => queuedCount(gap, () => 0n) === 32),
+    measure("pool: exact balance admission", () => {
+      const result = admit(pending, sender, { balance: 65n, nonce: 0n }, 1n, undefined)
+      return result.ok && result.nonce === 64n
+    }),
+    measure("pool: reverse-order settlement", () => {
+      const a = { nonce: 0n, balance: 64n }
+      const b = { nonce: 0n, balance: 0n }
+      const result = settle(reversed, key => key === sender ? a : b, () => receiver)
+      return result.included.length === 64 && a.balance === 0n && b.balance === 64n
+    }),
+    measure("history: sparse checkpoint lookup", () => {
+      cursor = (cursor + 73) % 1024
+      return history.read(sender.toLowerCase(), cursor * 3 + 1) === BigInt(cursor)
+    }),
+  ]
+}
+
 async function main() {
-  const results: BenchResult[] = []
+  const results: BenchResult[] = memoryWorkloads()
   const devAddr = DEFAULT_DEV_ACCOUNTS[0]
 
   // 1. Memory backend calls (eth_chainId + eth_getBalance + eth_call)

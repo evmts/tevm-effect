@@ -362,3 +362,91 @@ scenario("legacy state imports normalize storage keys and preserve full-width sl
   const saved = JSON.parse(Buffer.from((await rpc("zevm_dumpState")).slice(2), "hex").toString())
   assert.deepEqual(saved.accounts[from.toLowerCase()].storage, { [low]: high, [high]: high })
 })
+
+scenario("full and light block lookups agree with receipts in settlement order", async rpc => {
+  await rpc("evm_setAutomine", false)
+  const later = await rpc("eth_sendTransaction", { ...transfer, nonce: "0x1" })
+  const first = await rpc("eth_sendTransaction", transfer)
+  await rpc("evm_mine")
+  const light = await rpc("eth_getBlockByNumber", "latest", false)
+  const full = await rpc("eth_getBlockByHash", light.hash, true)
+  const receipts = await rpc("eth_getBlockReceipts", light.hash)
+  assert.deepEqual(full.transactions.map(tx => tx.hash), [first, later])
+  assert.deepEqual(receipts.map(receipt => receipt.transactionHash), light.transactions)
+  assert.deepEqual(receipts, await rpc("eth_getBlockReceipts", light.number))
+  assert.deepEqual(receipts.map(receipt => receipt.transactionIndex), ["0x0", "0x1"])
+})
+
+scenario("a mined empty block and an absent block have distinct receipt results", async rpc => {
+  await rpc("evm_mine")
+  assert.deepEqual(await rpc("eth_getBlockReceipts", "latest"), [])
+  assert.equal(await rpc("eth_getBlockReceipts", "0x" + "ff".repeat(32)), null)
+})
+
+scenario("detailed mining consumes the timestamp override once and links every header", async rpc => {
+  await rpc("zevm_setNextBlockTimestamp", "0x77777777")
+  const headers = await rpc("zevm_mineDetailed", "0x3", "0x5")
+  assert.deepEqual(headers.map(h => h.timestamp), ["0x77777777", "0x7777777c", "0x77777781"])
+  let parent = await rpc("eth_getBlockByNumber", "0x0", false)
+  for (const header of headers) {
+    const block = await rpc("eth_getBlockByHash", header.hash, false)
+    assert.equal(block.parentHash, parent.hash)
+    assert.equal(block.number, header.number)
+    assert.equal(block.timestamp, header.timestamp)
+    parent = block
+  }
+})
+
+scenario("time increases accumulate once and leave the subsequent block step unchanged", async rpc => {
+  const genesis = await rpc("eth_getBlockByNumber", "0x0", false)
+  await rpc("evm_increaseTime", "0x3")
+  await rpc("evm_increaseTime", "0x7")
+  const [a, b] = await rpc("zevm_mineDetailed", "0x2", "0x2")
+  assert.equal(BigInt(a.timestamp) - BigInt(genesis.timestamp), 12n)
+  assert.equal(BigInt(b.timestamp) - BigInt(a.timestamp), 2n)
+})
+
+scenario("rollback restores storage and removes slots created on the discarded branch", async rpc => {
+  const before = "0x" + "11".repeat(32)
+  const after = "0x" + "22".repeat(32)
+  await rpc("zevm_setStorageAt", from, "0x1", before)
+  const snapshot = await rpc("evm_snapshot")
+  await rpc("zevm_setStorageAt", from, "0x1", after)
+  await rpc("zevm_setStorageAt", from, "0x2", after)
+  await rpc("evm_mine")
+  assert.equal(await rpc("evm_revert", snapshot), true)
+  assert.equal(await rpc("eth_getStorageAt", from, "0x1"), before)
+  assert.equal(await rpc("eth_getStorageAt", from, "0x2"), "0x" + "00".repeat(32))
+})
+
+scenario("a self transfer spends one nonce without moving funds", async rpc => {
+  const before = await rpc("eth_getBalance", from)
+  const hash = await rpc("eth_sendTransaction", { ...transfer, to: from })
+  assert.equal((await rpc("eth_getTransactionReceipt", hash)).status, "0x1")
+  assert.equal(await rpc("eth_getBalance", from), before)
+  assert.equal(await rpc("eth_getTransactionCount", from), "0x1")
+})
+
+scenario("a malformed amount leaves the pending nonce available for the next valid transfer", async rpc => {
+  await rpc("evm_setAutomine", false)
+  await assert.rejects(rpc("eth_sendTransaction", { ...transfer, value: "not-a-quantity" }), { code: -32602 })
+  assert.deepEqual(await rpc("txpool_status"), { pending: "0x0", queued: "0x0" })
+  const hash = await rpc("eth_sendTransaction", transfer)
+  await rpc("evm_mine")
+  assert.equal((await rpc("eth_getTransactionByHash", hash)).nonce, "0x0")
+})
+
+scenario("batch method failures keep neighboring effects and preserve distinct string and numeric ids", async (rpc, raw) => {
+  const read = { jsonrpc: "2.0", method: "eth_blockNumber" }
+  const replies = await raw([
+    { ...read, id: 0 },
+    { ...read, id: "missing", method: "unimplemented_method" },
+    mine,
+    { ...read, id: "0" },
+  ])
+  assert.deepEqual(replies.map(item => item.id), [0, "missing", "0"])
+  assert.equal(replies[0].result, "0x0")
+  assert.equal(replies[1].error.code, -32601)
+  assert.equal(replies[2].result, await rpc("eth_blockNumber"))
+  assert.equal(replies[2].result, "0x1")
+})

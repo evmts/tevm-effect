@@ -118,6 +118,47 @@ theorem unfunded_settlement_noop (sender receiver value nonce expected : Nat)
     settleValue sender receiver value nonce expected = (sender, receiver) := by
   simp [settleValue, Nat.not_le.mpr h]
 
+theorem wrong_nonce_settlement_noop (sender receiver value nonce expected : Nat)
+    (h : nonce ≠ expected) :
+    settleValue sender receiver value nonce expected = (sender, receiver) := by
+  simp [settleValue, h]
+
+theorem full_balance_settlement (sender receiver nonce : Nat) :
+    settleValue sender receiver sender nonce nonce = (0, receiver + sender) := by
+  simp [settleValue]
+
+/-- A positive increase witnesses a funded transfer with the expected nonce. -/
+theorem settlement_credit_iff (sender receiver value nonce expected : Nat) :
+    receiver < (settleValue sender receiver value nonce expected).2 ↔
+      nonce = expected ∧ value ≤ sender ∧ 0 < value := by
+  by_cases h : nonce = expected ∧ value ≤ sender
+  · rw [settleValue, ite_eq_left h]
+    change receiver < receiver + value ↔ _
+    omega
+  · rw [settleValue, ite_eq_right h]
+    change receiver < receiver ↔ _
+    omega
+
+/-- Two consecutive funded payments between distinct accounts have the same
+    balance effect as their sum, with the second nonce advanced by one. -/
+theorem settlement_composition (sender receiver first second nonce : Nat)
+    (budget : first + second ≤ sender) :
+    let after := settleValue sender receiver first nonce nonce
+    settleValue after.1 after.2 second (nonce + 1) (nonce + 1) =
+      settleValue sender receiver (first + second) nonce nonce := by
+  have h₁ : first ≤ sender := by omega
+  have h₂ : second ≤ sender - first := by omega
+  simp [settleValue, h₁, h₂, budget, Nat.sub_sub, Nat.add_assoc]
+
+/-- Spending the reserved amount leaves exactly enough to cover the next
+    request iff the admission budget accepts both. -/
+theorem settlement_remaining_budget (sender receiver reserved value nonce : Nat)
+    (funded : reserved ≤ sender) :
+    value ≤ (settleValue sender receiver reserved nonce nonce).1 ↔ reserved + value ≤ sender := by
+  rw [settleValue, ite_eq_left ⟨rfl, funded⟩]
+  change value ≤ sender - reserved ↔ _
+  omega
+
 theorem lookupSnapshot_cons_eq {State : Type} (e : SnapshotEntry State)
     (rest : List (SnapshotEntry State)) :
     lookupSnapshot (e :: rest) e.id = some e := by

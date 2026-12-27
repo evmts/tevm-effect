@@ -1,0 +1,74 @@
+import { assert, describe, it } from "@effect/vitest"
+import { Schema } from "effect"
+import { safeBigInt } from "./math.ts"
+import { admit, pendingNonce, queuedCount, settle } from "./transaction-pool.vibe"
+
+const amount = Schema.Int.check(Schema.isBetween({ minimum: 0, maximum: 10000 }))
+const count = Schema.Int.check(Schema.isBetween({ minimum: 0, maximum: 20 }))
+
+function transfer(nonce: number, value: number) {
+  return { from: "Alice", nonce: safeBigInt(nonce), value: safeBigInt(value) }
+}
+
+describe("memory pool model properties", () => {
+  it.effect.prop(
+    "a missing nonce separates a contiguous prefix from the queued suffix",
+    { base: amount, prefix: count, suffix: count },
+    effect ({ base, prefix, suffix }) => {
+      const pending: { from: string; nonce: bigint; value: bigint }[] = []
+      for (let i = 0; i < prefix; i++) pending.push(transfer(base + i, 0))
+      for (let i = 1; i <= suffix; i++) pending.push(transfer(base + prefix + i, 0))
+      try Effect.try(() => {
+        assert.strictEqual(pendingNonce(pending, "alice", safeBigInt(base)), safeBigInt(base + prefix))
+        assert.strictEqual(queuedCount(pending, () => safeBigInt(base)), suffix)
+      })
+    },
+  )
+
+  it.effect.prop(
+    "queued reservations count towards the exact sender budget",
+    { balance: amount, reserved: amount, value: amount },
+    effect ({ balance, reserved, value }) => {
+      const account = { nonce: 0n, balance: safeBigInt(balance) }
+      const result = admit([transfer(5, reserved)], "alice", account, safeBigInt(value), undefined)
+      try Effect.try(() => {
+        assert.strictEqual(result.ok, reserved + value <= balance)
+        if (result.ok) assert.strictEqual(result.nonce, 0n)
+      })
+    },
+  )
+
+  it.effect.prop(
+    "a reversed fully funded sequence settles like a single combined payment",
+    { values: Schema.Array(amount), extra: amount },
+    effect ({ values, extra }) => {
+      const amounts = values.slice(0, 20)
+      const total = amounts.reduce((sum, v) => sum + safeBigInt(v), 0n)
+      const a = { balance: total + safeBigInt(extra), nonce: 0n }
+      const b = { balance: 1n, nonce: 0n }
+      const ordered = amounts.map((v, i) => transfer(i, v))
+      const result = settle([...ordered].reverse(), key => key === "Alice" ? a : b, () => "Bob")
+      try Effect.try(() => {
+        assert.deepStrictEqual(result.included, ordered)
+        assert.deepStrictEqual(result.queued, [])
+        assert.deepStrictEqual(a, { balance: safeBigInt(extra), nonce: safeBigInt(amounts.length) })
+        assert.deepStrictEqual(b, { balance: total + 1n, nonce: 0n })
+      })
+    },
+  )
+
+  it.effect.prop(
+    "a stale nonce cannot change either account even with ample funds",
+    { base: amount, value: amount },
+    effect ({ base, value }) => {
+      const a = { nonce: safeBigInt(base + 1), balance: 10000n }
+      const b = { nonce: 0n, balance: 0n }
+      const result = settle([transfer(base, value)], key => key === "Alice" ? a : b, () => "Bob")
+      try Effect.try(() => {
+        assert.deepStrictEqual(result, { included: [], queued: [] })
+        assert.deepStrictEqual(a, { nonce: safeBigInt(base + 1), balance: 10000n })
+        assert.strictEqual(b.balance, 0n)
+      })
+    },
+  )
+})

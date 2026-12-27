@@ -1,0 +1,90 @@
+import { assert, describe, it } from "@effect/vitest"
+import type { Address, Hash32, LogObject } from "../types.vibe"
+import { queryLogs } from "./logs.vibe"
+
+const alice: Address = "0xaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+const bob: Address = "0xbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+const first: Hash32 = "0xaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+const second: Hash32 = "0xbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+const blocks = [{ hash: first }, { hash: second }]
+const genesis: LogObject = {
+  removed: false,
+  logIndex: "0x0",
+  transactionIndex: "0x0",
+  transactionHash: second,
+  blockHash: first,
+  blockNumber: "0x0",
+  address: alice,
+  data: "0x",
+  topics: [first, second],
+}
+const head: LogObject = { ...genesis, blockNumber: "0x1", blockHash: second, address: bob, topics: [second] }
+const anonymous: LogObject = { ...head, logIndex: "0x1", address: alice, topics: [] }
+const logs = [genesis, head, anonymous]
+
+function select(filter: unknown, expected: readonly LogObject[]) {
+  assert.deepStrictEqual(queryLogs(logs, blocks, filter), { ok: true, logs: expected })
+}
+
+describe("memory log selection", () => {
+  it("defaults to the head even when older logs match the address", () => {
+    select({ address: alice }, [anonymous])
+  })
+
+  it("intersects the address alternatives with positional topics", () => {
+    select({ fromBlock: "earliest", address: [alice, bob], topics: [[second, first], second] }, [genesis])
+  })
+
+  it("matches block hashes, addresses and topics case insensitively", () => {
+    select({ blockHash: first.toUpperCase(), address: alice.toUpperCase(), topics: [first.toUpperCase()] }, [genesis])
+  })
+
+  it("treats null within topic alternatives as a wildcard requiring a position", () => {
+    select({ topics: [[first, null]] }, [head])
+  })
+
+  it("keeps anonymous logs when the address list and topic list are empty", () => {
+    select({ address: [], topics: [] }, [head, anonymous])
+  })
+
+  it("does not let an empty topic alternative match a missing position", () => {
+    select({ fromBlock: "earliest", topics: [null, []] }, [genesis])
+  })
+
+  it("rejects malformed alternatives even after a wildcard", () => {
+    const result = queryLogs(logs, blocks, { topics: [[null, "bad"]] })
+    assert.strictEqual(!result.ok && result.code, -32602)
+  })
+
+  it("does not accept null as an address alternative", () => {
+    const result = queryLogs(logs, blocks, { address: [alice, null] })
+    assert.strictEqual(!result.ok && result.code, -32602)
+  })
+
+  it("distinguishes a valid block with no matching records from an unknown block", () => {
+    select({ blockHash: first, address: bob }, [])
+  })
+
+  it("returns an empty selection for a reversed range", () => {
+    select({ fromBlock: "latest", toBlock: "earliest" }, [])
+  })
+
+  it("caps a future end at the canonical head even with stray future records", () => {
+    const future: LogObject = { ...head, blockNumber: "0x2" }
+    const result = queryLogs([...logs, future], blocks, { fromBlock: 1, toBlock: 10n })
+    assert.deepStrictEqual(result, { ok: true, logs: [head, anonymous] })
+  })
+
+  it("validates the range conflict before resolving an unknown hash", () => {
+    const result = queryLogs(logs, blocks, {
+      blockHash: "0x0000000000000000000000000000000000000000000000000000000000000000",
+      toBlock: "latest",
+    })
+    assert.strictEqual(!result.ok && result.code, -32602)
+  })
+
+  it("rejects positional arrays in place of a filter object", () => {
+    const result = queryLogs(logs, blocks, [alice])
+    assert.strictEqual(!result.ok && result.code, -32602)
+  })
+})
