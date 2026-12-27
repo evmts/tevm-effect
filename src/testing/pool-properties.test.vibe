@@ -58,6 +58,22 @@ describe("memory pool model properties", () => {
   )
 
   it.effect.prop(
+    "a self-transfer preserves the balance and cannot consume the same nonce twice",
+    { base: amount, balance: amount, value: amount },
+    effect ({ base, balance, value }) => {
+      const account = { nonce: safeBigInt(base), balance: safeBigInt(balance) }
+      const payment = transfer(base, value)
+      const result = settle([payment, transfer(base, value)], () => account, () => "Alice")
+      try Effect.try(() => {
+        assert.deepStrictEqual(result.included, value <= balance ? [payment] : [])
+        assert.deepStrictEqual(result.queued, [])
+        assert.strictEqual(account.balance, safeBigInt(balance))
+        assert.strictEqual(account.nonce, safeBigInt(value <= balance ? base + 1 : base))
+      })
+    },
+  )
+
+  it.effect.prop(
     "a stale nonce cannot change either account even with ample funds",
     { base: amount, value: amount },
     effect ({ base, value }) => {

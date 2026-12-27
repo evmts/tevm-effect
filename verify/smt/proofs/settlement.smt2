@@ -1,4 +1,4 @@
-; Value-only settlement for distinct accounts. Recheck the current balance,
+; Value-only settlement in the testing pool. Recheck the current balance,
 ; rather than assuming the admission-time balance is still available.
 (set-logic QF_LIA)
 (declare-const sender Int)
@@ -10,8 +10,14 @@
 (define-fun included () Bool (and (= nonce expected) (<= value sender)))
 (define-fun debit () Int (ite included (- sender value) sender))
 (define-fun credit () Int (ite included (+ receiver value) receiver))
+; For a self-transfer the recipient lookup sees the already debited account.
+(define-fun selfBalance () Int (ite included (+ debit value) sender))
+(define-fun nextNonce () Int (ite included (+ expected 1) expected))
+(define-fun replayIncluded () Bool (and (= nonce nextNonce) (<= value selfBalance)))
 (check-sat)
 (assert (or (< debit 0)
+            (not (= selfBalance sender))
+            (and included replayIncluded)
             (not (= (+ debit credit) (+ sender receiver)))
             (and (> value sender) (not (= credit receiver)))
             (and (not (= nonce expected)) (not (= debit sender)))))

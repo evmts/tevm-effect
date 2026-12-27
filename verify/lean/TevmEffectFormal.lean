@@ -159,6 +159,22 @@ theorem settlement_remaining_budget (sender receiver reserved value nonce : Nat)
   change value ≤ sender - reserved ↔ _
   omega
 
+/-- Value-only self-transfer in the testing pool. The recipient lookup observes
+    the same mutable account after the debit and nonce increment. -/
+def settleSelf (balance expected value nonce : Nat) : Nat × Nat :=
+  if nonce = expected ∧ value ≤ balance then (balance - value + value, expected + 1)
+  else (balance, expected)
+
+theorem settleSelf_balance (balance expected value nonce : Nat) :
+    (settleSelf balance expected value nonce).1 = balance := by
+  unfold settleSelf
+  split <;> simp <;> omega
+
+theorem settleSelf_replay (balance expected value : Nat) (funded : value ≤ balance) :
+    let after := settleSelf balance expected value expected
+    after = (balance, expected + 1) ∧ settleSelf after.1 after.2 value expected = after := by
+  simp [settleSelf, funded, Nat.sub_add_cancel funded]
+
 theorem lookupSnapshot_cons_eq {State : Type} (e : SnapshotEntry State)
     (rest : List (SnapshotEntry State)) :
     lookupSnapshot (e :: rest) e.id = some e := by
