@@ -123,6 +123,40 @@ A transaction or receipt needs both a block hash and block number
 before it can be cached. Mutation requests and raw RPC clear the cache even when a reply is lost. Reads already in progress still return to their callers but cannot refill
 the cleared cache. Use an uncached transport to track external reorganizations.
 
+### Transport diagnostics
+
+Use `withTransportHooks({ onComplete })` for payload-free timing. It runs once per completed
+transport call, including the HTTP router's raw `rpc()` path. Use `operation` and `outcome` as
+metric labels and `durationMs` as a measurement.
+
+```ts
+import { Effect, Layer } from "effect"
+import { Transport, testTransport, withTransportHooks } from "@tevm/effect"
+
+const observed = Layer.provide(
+  withTransportHooks({ onComplete: summary => Effect.logInfo("tevm.rpc", summary) }),
+  testTransport(() => Effect.succeed("0x1")),
+)
+const read = Effect.flatMap(Transport, t => t.request("eth_chainId"))
+await Effect.runPromise(Effect.provide(read, observed))
+```
+
+Expect `operation: "request"`, `outcome: "success"` and a duration in milliseconds. A raw
+batch or notification produces one `operation: "rpc"` summary. A returned JSON-RPC error
+envelope counts as transport success on this raw path. A failed Effect counts as
+`"failure"`. The original typed hooks (`onRequest`, `onResponse`, `onError`) still receive
+application data. Keep those payloads out of logs.
+
+`withTransportLogging` uses the fixed span and debug names `tevm.rpc.request` and
+`tevm.rpc.raw`. Migrate dashboards from method-specific spans to these names and the
+`tevm.outcome` span attribute. `HttpTransport` disables the default HTTP client span
+and its trace propagation because URLs and headers can contain credentials.
+
+HTTP failures expose fixed messages and retain the status code when available. The HTTP
+router maps failed transport Effects to `Internal error` with a numeric code (default
+`-32603`). Valid JSON-RPC replies still carry peer-supplied messages and revert data.
+Treat them as sensitive.
+
 ## ZEVM Full-Client (`flat_lsm`) Storage Options
 
 `NativeNodeConfig` (exported from `@tevm/effect`) exposes ZEVM's persistent full-client options, and `ZevmBackendNode` (`@tevm/effect/platform/node`) forwards every set field to `@evmts/zevm`'s `NativeNode` constructor inside an Effect `Scope`:

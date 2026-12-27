@@ -73,8 +73,8 @@ export function makeJsonRpcHttpRouter(options: JsonRpcHttpServerOptions = {}) {
         jsonrpc: "2.0",
         id: null,
         error: {
-          code: err.code ?? -32603,
-          message: err.message,
+          code: Number.isSafeInteger(err.code) ? err.code : -32603,
+          message: "Internal error",
         },
       }) catch () => INTERNAL_ERROR_PAYLOAD
       return errorPayload

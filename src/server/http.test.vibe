@@ -1,6 +1,13 @@
 import { assert, describe, it } from "@effect/vitest"
-import { HttpClientRequest, HttpRouter, HttpServerRequest } from "effect/http"
-import { AnvilCommon, makeJsonRpcHttpRouter, TevmCoreLive } from "../index.vibe"
+import { HttpClientRequest, HttpRouter, HttpServerRequest, HttpServerResponse } from "effect/http"
+import {
+  AnvilCommon,
+  makeJsonRpcHttpRouter,
+  testTransport,
+  TevmCoreLive,
+  TransportError,
+  withTransportHooks,
+} from "../index.vibe"
 import { ZevmBackendMemory } from "../testing/index.vibe"
 
 const MemoryTevm = Layer.provideMerge(
@@ -16,6 +23,43 @@ function jsonPost(body: string, contentType: string = "application/json") {
 }
 
 describe("Platform-Agnostic Effect HTTP JSON-RPC Server", () => {
+  it.effect("keeps numeric failure codes without exposing upstream diagnostics", effect () => {
+    const summaries: unknown[] = []
+    const hooks = withTransportHooks({
+      effect onComplete(info) {
+        summaries.push(info)
+      },
+    })
+    const failing = testTransport(effect () => {
+      throw new TransportError({
+        transport: "test",
+        code: -32000,
+        message: "synthetic-url",
+        data: "synthetic-body",
+        cause: "synthetic-cause",
+      })
+    })
+    const routes = makeJsonRpcHttpRouter({ cors: true })
+    const App = HttpRouter.provideRequest(Layer.provide(hooks, failing))(routes)
+    try scoped(effect {
+      const app = try HttpRouter.toHttpEffect(App)
+      provide HttpServerRequest.HttpServerRequest = jsonPost('{"jsonrpc":"2.0","id":7,"method":"synthetic-method"}') {
+        const response = try app
+        const text = try HttpServerResponse.toClientResponse(response).text
+        try Effect.try(() => {
+          assert.strictEqual(response.status, 200)
+          assert.strictEqual(response.headers["access-control-allow-origin"], "*")
+          assert.deepStrictEqual(JSON.parse(text), {
+            jsonrpc: "2.0",
+            id: null,
+            error: { code: -32000, message: "Internal error" },
+          })
+          assert.deepStrictEqual(summaries, [{ operation: "rpc", outcome: "failure", durationMs: 0 }])
+        })
+      }
+    })
+  })
+
   it.effect("handles single requests, batches, notifications, CORS, and HTTP error codes without a socket", effect () => {
     const Routes = makeJsonRpcHttpRouter({
       cors: true,

@@ -1,17 +1,11 @@
-// Transport service: aggressively dependency-injected JSON-RPC transport abstraction.
-// Every high-level Eth / Tevm / Debug / Stream / Contract action depends ONLY on Transport.
-// Implementations compose via Layers:
-//   - TransportFromEvm: direct in-process bridge to the injected Evm service
-//   - HttpTransport: platform-agnostic HTTP JSON-RPC over Effect's HttpClient
-//   - testTransport: deterministic in-memory mock transport for unit tests
-//   - withRetry / withTimeout / withLogging / fallbackTransport: composable Layer decorators!
-
-import { HttpClient, HttpClientRequest } from "effect/http"
-import { classifyRpcError, toTransportError, TransportError, ZevmBindingError } from "../errors.vibe"
+import { toTransportError, TransportError, ZevmBindingError } from "../errors.vibe"
 import { parseJson, stringifyJson } from "../hex.vibe"
 import { type LightClientConfig, type NativeNodeConfig, ZevmBackend } from "./backend.vibe"
 import { Evm } from "./evm.vibe"
-import { isResponse } from "./response.vibe"
+import { makeHttpTransport, type HttpTransportOptions } from "./http-transport.vibe"
+import { traceTransport } from "./transport-diagnostics.vibe"
+
+export type { HttpTransportOptions } from "./http-transport.vibe"
 
 export service Transport {
   static readonly key = "@tevm/effect/Transport"
@@ -46,131 +40,9 @@ export const TransportFromEvm = Layer.effect(
   },
 )
 
-export interface HttpTransportOptions {
-  readonly headers?: Readonly<Record<string, string>>
-  readonly timeout?: Duration.Input
-}
-
-/**
- * Platform-agnostic HTTP JSON-RPC Transport powered by Effect's `HttpClient`.
- * Works on Node, Bun, Browser, Cloudflare Workers, Deno, and `TestHttpClient`!
- */
+/** Platform-agnostic JSON-RPC over Effect's injected HTTP client. */
 export function HttpTransport(url: string, options: HttpTransportOptions = {}) {
-  return Layer.effect(
-    Transport,
-    effect {
-      const client = try HttpClient.HttpClient
-      const nextIdRef = try Ref.make(0)
-
-      effect function dispatchRaw(rawJson: string, method?: string): (string | null)!TransportError {
-        let req = HttpClientRequest.post(url)
-        req = HttpClientRequest.setHeader(req, "content-type", "application/json")
-        if (options.headers !== undefined) {
-          for (const [k, v] of Object.entries(options.headers)) {
-            req = HttpClientRequest.setHeader(req, k, v)
-          }
-        }
-        req = HttpClientRequest.bodyText(req, rawJson, "application/json")
-
-        const send = effect {
-          const response = try Effect.mapError(
-            client.execute(req),
-            (cause) =>
-              new TransportError({
-                transport: "http",
-                method,
-                message: `HTTP request to ${url} failed`,
-                cause,
-              }),
-          )
-          if (response.status === 204) {
-            return null
-          }
-          if (response.status < 200 || response.status >= 300) {
-            const text = response.text catch () => ""
-            throw new TransportError({
-              transport: "http",
-              method,
-              statusCode: response.status,
-              message: `HTTP ${response.status} from ${url}${text.length > 0 ? `: ${text}` : ""}`,
-            })
-          }
-          return try Effect.mapError(
-            response.text,
-            (cause) =>
-              new TransportError({
-                transport: "http",
-                method,
-                statusCode: response.status,
-                message: "Failed to read HTTP response body",
-                cause,
-              }),
-          )
-        }
-
-        if (options.timeout !== undefined) {
-          return try Effect.timeoutOrElse(send, {
-            duration: options.timeout,
-            orElse: () =>
-              Effect.fail(
-                new TransportError({
-                  transport: "http",
-                  method,
-                  message: `HTTP request to ${url} timed out`,
-                }),
-              ),
-          })
-        }
-        return try send
-      }
-
-      return {
-        effect request<T = unknown>(method: string, params: readonly unknown[] = []) {
-          const id = try Ref.updateAndGet(nextIdRef, (n) => n + 1)
-          const body = (stringifyJson({ jsonrpc: "2.0", id, method, params })) catch effect (e) => {
-            throw new TransportError({
-              transport: "http",
-              method,
-              message: e.message,
-              cause: e,
-            })
-          }
-          const raw = try dispatchRaw(body, method)
-          if (raw === null) {
-            throw new TransportError({
-              transport: "http",
-              method,
-              message: `Received empty 204 response for "${method}"`,
-            })
-          }
-          const decoded = (parseJson(raw)) catch effect (e) => {
-            throw new TransportError({
-              transport: "http",
-              method,
-              code: -32700,
-              message: e.message,
-              cause: e,
-            })
-          }
-          if (!isResponse(decoded) || decoded.id !== id) {
-            throw new TransportError({
-              transport: "http",
-              method,
-              code: -32700,
-              message: `Invalid JSON-RPC response for "${method}"`,
-            })
-          }
-          if ("error" in decoded) {
-            throw toTransportError("http", method, classifyRpcError(method, decoded.error))
-          }
-          return decoded.result as T
-        },
-        effect rpc(rawJson: string) {
-          return try dispatchRaw(rawJson)
-        },
-      }
-    },
-  )
+  return Layer.effect(Transport, makeHttpTransport(url, options))
 }
 
 /**
@@ -209,7 +81,7 @@ export function withTransportTimeout(duration: Duration.Input) {
                 new TransportError({
                   transport: "timeout",
                   method,
-                  message: `RPC request "${method}" timed out`,
+                  message: "RPC request timed out",
                 }),
               ),
           })
@@ -238,22 +110,10 @@ export const withTransportLogging = Layer.effect(
     const inner = try Transport
     return {
       effect request<T = unknown>(method: string, params?: readonly unknown[]) {
-        return try withSpan(
-          effect {
-            try Effect.logDebug(`tevm.rpc.request ${method}`)
-            return try inner.request<T>(method, params)
-          },
-          `tevm.rpc.${method}`,
-        )
+        return try traceTransport("request", inner.request<T>(method, params))
       },
       effect rpc(rawJson: string) {
-        return try withSpan(
-          effect {
-            try Effect.logDebug("tevm.rpc.raw")
-            return try inner.rpc(rawJson)
-          },
-          "tevm.rpc.raw",
-        )
+        return try traceTransport("rpc", inner.rpc(rawJson))
       },
     }
   },

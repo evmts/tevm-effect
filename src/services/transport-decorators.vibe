@@ -7,6 +7,9 @@ import { stringifyJson } from "../hex.vibe"
 import { permitWindow } from "./permit-window.vibe"
 import { Transport } from "./transport.vibe"
 import type { TransportError } from "../errors.vibe"
+import { measureTransport, type TransportSummary } from "./transport-diagnostics.vibe"
+
+export type { TransportSummary } from "./transport-diagnostics.vibe"
 
 const CACHEABLE_METHODS = new Set<string>([
   "eth_chainId",
@@ -169,6 +172,9 @@ export function withTransportRateLimit(options: TransportRateLimitOptions) {
 }
 
 export interface TransportHooks {
+  /** Payload-free timing for both typed requests and raw RPC, including batches and notifications. */
+  readonly onComplete?: (summary: TransportSummary) => void!!
+  /** Typed request hooks receive unfiltered application data. */
   readonly onRequest?: (info: { readonly method: string; readonly params: readonly unknown[] }) => void!!
   readonly onResponse?: (info: {
     readonly method: string
@@ -195,9 +201,11 @@ export function withTransportHooks(hooks: TransportHooks) {
           if (hooks.onRequest !== undefined) {
             try hooks.onRequest({ method, params })
           }
-          const start = try Clock.currentTimeMillis
-          const outcome = try exit(inner.request<T>(method, params))
-          const durationMs = (try Clock.currentTimeMillis) - start
+          const { outcome, durationMs } = try measureTransport(
+            "request",
+            inner.request<T>(method, params),
+            hooks.onComplete,
+          )
           if (Exit.isSuccess(outcome)) {
             if (hooks.onResponse !== undefined) {
               try hooks.onResponse({ method, params, result: outcome.value, durationMs })
@@ -211,7 +219,10 @@ export function withTransportHooks(hooks: TransportHooks) {
           return try Effect.failCause(outcome.cause)
         },
         effect rpc(rawJson: string) {
-          return try inner.rpc(rawJson)
+          if (hooks.onComplete === undefined) return try inner.rpc(rawJson)
+          const { outcome } = try measureTransport("rpc", inner.rpc(rawJson), hooks.onComplete)
+          if (Exit.isSuccess(outcome)) return outcome.value
+          return try Effect.failCause(outcome.cause)
         },
       }
     },

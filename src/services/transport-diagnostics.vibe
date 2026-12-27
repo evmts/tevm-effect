@@ -1,0 +1,44 @@
+import { TransportError } from "../errors.vibe"
+
+export interface TransportSummary {
+  readonly operation: "request" | "rpc"
+  readonly outcome: "success" | "failure"
+  readonly durationMs: number
+}
+
+export effect function measureTransport<A>(
+  operation: TransportSummary["operation"],
+  call: A!TransportError,
+  onComplete?: (summary: TransportSummary) => void!!,
+) {
+  const start = try Clock.currentTimeNanos
+  const outcome = try exit(call)
+  const durationMs = Number((try Clock.currentTimeNanos) - start) / 1_000_000
+  if (onComplete !== undefined) {
+    const result = Exit.isSuccess(outcome) ? "success" : "failure"
+    // A defective observer must not change the original transport outcome.
+    try Effect.ignoreCause(Effect.suspend(() => onComplete({ operation, outcome: result, durationMs })))
+  }
+  return { outcome, durationMs }
+}
+
+// Do not put the original exit on a span. Even a success may contain a full RPC payload.
+export effect function traceTransport<A>(operation: TransportSummary["operation"], call: A!TransportError) {
+  const name = operation === "request" ? "tevm.rpc.request" : "tevm.rpc.raw"
+  return try Effect.acquireUseRelease(
+    Effect.makeSpan(name),
+    (span) => Effect.withParentSpan(call, span),
+    (span, outcome) => effect {
+      const now = try Clock.currentTimeNanos
+      const success = Exit.isSuccess(outcome)
+      span.attribute("tevm.outcome", success ? "success" : "failure")
+      span.end(
+        now,
+        success
+          ? Exit.succeed(undefined)
+          : Exit.fail(new TransportError({ transport: "rpc", message: "Transport call failed" })),
+      )
+      try Effect.logDebug(name, { outcome: success ? "success" : "failure" })
+    },
+  )
+}
