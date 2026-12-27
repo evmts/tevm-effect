@@ -1,0 +1,102 @@
+import { assert, describe, it } from "@effect/vitest"
+import { TestClock } from "effect/testing"
+import { testTransport, Transport, withTransportCache, withTransportRateLimit } from "../index.vibe"
+import { permitWindow } from "./permit-window.vibe"
+
+describe("transport cache fills", () => {
+  it.effect("a late fill cannot replace a newer entry after invalidation", effect () => {
+    const started = try Deferred.make<void>()
+    const resume = try Deferred.make<void>()
+    let reads = 0
+    const inner = testTransport(effect (method) => {
+      if (method === "evm_mine") return true
+      reads++
+      if (reads === 1) {
+        try Deferred.succeed(started, undefined)
+        try Deferred.await(resume)
+        return "old"
+      }
+      return "fresh"
+    })
+    const cached = Layer.provide(withTransportCache({ maxEntries: 1 }), inner)
+    provide cached {
+      const transport = try Transport
+      const pending = fork transport.request("eth_chainId")
+      try Deferred.await(started)
+      try transport.request("evm_mine")
+      const fresh = try transport.request("net_version")
+      try Deferred.succeed(resume, undefined)
+      const old = try join pending
+      const hit = try transport.request("net_version")
+      try Effect.try(() => {
+        assert.strictEqual(old, "old")
+        assert.strictEqual(fresh, "fresh")
+        assert.strictEqual(hit, "fresh")
+        assert.strictEqual(reads, 2)
+      })
+    }
+  })
+
+  it.effect("hits do not refresh insertion order during eviction", effect () => {
+    const misses: unknown[] = []
+    const inner = testTransport(effect (method, params) => {
+      misses.push(params[0])
+      return method
+    })
+    const cached = Layer.provide(withTransportCache({ maxEntries: 2 }), inner)
+    provide cached {
+      const transport = try Transport
+      for (const key of ["A", "B", "A", "C", "B", "A", "C", "B"]) {
+        try transport.request("eth_getBlockByHash", [key])
+      }
+      try Effect.try(() => assert.deepStrictEqual(misses, ["A", "B", "C", "A", "B"]))
+    }
+  })
+})
+
+describe("transport sliding window", () => {
+  it("expires the earliest timestamp after a backwards clock step", () => {
+    const admit = permitWindow(2, 100)
+    assert.strictEqual(admit(50), 0)
+    assert.strictEqual(admit(10), 0)
+    assert.strictEqual(admit(109), 1)
+    assert.strictEqual(admit(110), 0)
+    assert.strictEqual(admit(149), 1)
+    assert.strictEqual(admit(150), 0)
+  })
+
+  it("matches a full scan over repeated expiries, bursts and clock jumps", () => {
+    const admit = permitWindow(7, 20)
+    let active: number[] = []
+    for (let i = 0; i < 1000; i++) {
+      const now = i + (i % 9 === 0 ? -5 : 0)
+      active = active.filter((t) => t > now - 20)
+      const wait = active.length === 7 ? Math.min(...active) + 20 - now : 0
+      assert.strictEqual(admit(now), wait)
+      if (wait === 0) active.push(now)
+    }
+  })
+
+  it.effect("raw RPC and request share capacity until the exact boundary", effect () => {
+    let calls = 0
+    const inner = testTransport(effect () => {
+      calls++
+      return "0x1"
+    })
+    const limited = Layer.provide(withTransportRateLimit({ maxRequests: 1, window: "100 millis" }), inner)
+    provide limited {
+      const transport = try Transport
+      try transport.request("eth_chainId")
+      const pending = fork transport.rpc("{\"jsonrpc\":\"2.0\",\"method\":\"eth_chainId\",\"id\":1}")
+      try Effect.yieldNow
+      try TestClock.adjust("99 millis")
+      try Effect.try(() => assert.strictEqual(calls, 1))
+      try TestClock.adjust("1 millis")
+      const reply = try join pending
+      try Effect.try(() => {
+        assert.strictEqual(calls, 2)
+        assert.strictEqual(reply, "{\"jsonrpc\":\"2.0\",\"id\":1,\"result\":\"0x1\"}")
+      })
+    }
+  })
+})

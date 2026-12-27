@@ -1,0 +1,26 @@
+// Owned by one transport layer. The caller holds its semaphore while admitting a request.
+export function permitWindow(limit: number, windowMs: number) {
+  const times: number[] = []
+  let head = 0
+
+  function admit(now: number): number {
+    const cutoff = now - windowMs
+    while (head < times.length && times[head] <= cutoff) head++
+    // Amortize compaction over the expired entries and bound storage to twice the limit.
+    if (head > 0 && head * 2 >= times.length) {
+      times.splice(0, head)
+      head = 0
+    }
+    if (!(times.length - head < limit)) {
+      return Math.max(1, (times[head] ?? now) + windowMs - now)
+    }
+    // Normally append. If the clock went backwards, keep the next expiry at the head.
+    let index = times.length
+    while (index > head && times[index - 1] > now) index--
+    if (index === times.length) times.push(now)
+    else times.splice(index, 0, now)
+    return 0
+  }
+
+  return admit
+}

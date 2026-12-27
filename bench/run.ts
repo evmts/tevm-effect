@@ -8,6 +8,7 @@ import {
   testTransport,
   Transport,
   withTransportCache,
+  withTransportRateLimit,
   AnvilCommon,
   ethCall,
   getBalance,
@@ -86,17 +87,19 @@ async function measureAsync(
   unit: "ns/op" | "us/op",
   warmupSamples: number,
   samples: number,
-  opsPerSample: number,
+  batchesPerSample: number,
   fn: () => Promise<void>,
+  batchSize = 1,
 ): Promise<BenchResult> {
+  const opsPerSample = batchesPerSample * batchSize
   for (let w = 0; w < warmupSamples; w++) {
-    for (let i = 0; i < opsPerSample; i++) await fn()
+    for (let i = 0; i < batchesPerSample; i++) await fn()
   }
   const perOpUs: number[] = []
   let totalMs = 0
   for (let s = 0; s < samples; s++) {
     const start = performance.now()
-    for (let i = 0; i < opsPerSample; i++) await fn()
+    for (let i = 0; i < batchesPerSample; i++) await fn()
     const elapsedMs = performance.now() - start
     totalMs += elapsedMs
     perOpUs.push((elapsedMs * 1_000) / opsPerSample)
@@ -156,6 +159,39 @@ function memoryWorkloads(): BenchResult[] {
       return history.read(sender.toLowerCase(), cursor * 3 + 1) === BigInt(cursor)
     }),
   ]
+}
+
+async function transportWorkloads(): Promise<BenchResult[]> {
+  const capacity = 512
+  const keys = Array.from({ length: capacity + 1 }, (_, i) => "0x" + i.toString(16).padStart(64, "0"))
+  const results: BenchResult[] = []
+  for (const [name, count, decorator] of [
+    ["cache: cold fill", capacity, withTransportCache({ maxEntries: capacity })],
+    ["cache: fill and FIFO churn", 4096, withTransportCache({ maxEntries: capacity })],
+    ["rate limit: admitted burst", 4096, withTransportRateLimit({ maxRequests: 4096, window: "1 minute" })],
+  ] as const) {
+    let upstream = 0
+    const layer = Layer.provide(decorator, testTransport((_, params) => Effect.sync(() => {
+      upstream++
+      return params[0]
+    })))
+    // Each batch gets fresh state. Cycling one key past capacity must miss on every call.
+    const batch = Effect.gen(function* () {
+      const transport = yield* Transport
+      for (let i = 0; i < count; i++) {
+        const key = keys[i % keys.length]!
+        const value = yield* transport.request("eth_getBlockByHash", [key, false])
+        if (value !== key) throw new Error(name + " returned the wrong key")
+      }
+    }).pipe(Effect.provide(layer))
+    const run = async () => {
+      upstream = 0
+      await Effect.runPromise(batch)
+      if (upstream !== count) throw new Error(name + " expected " + count + " upstream calls, got " + upstream)
+    }
+    results.push(await measureAsync(name, "us/op", smoke ? 1 : 3, smoke ? 3 : 20, 1, run, count))
+  }
+  return results
 }
 
 async function main() {
@@ -334,6 +370,7 @@ async function main() {
     }).pipe(Effect.provide(cached)),
   )
   if (upstream !== 1) throw new Error("Expected one cache miss")
+  results.push(...await transportWorkloads())
 
   // Decode through the built-in service. Acquire the layer outside the timed loop.
   const abi = [{ type: "function", name: "f", outputs: [{ type: "uint8" }, { type: "bool" }] }]

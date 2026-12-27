@@ -4,6 +4,7 @@
 //   - `withTransportHooks`: structured onRequest / onResponse / onError telemetry hooks
 
 import { stringifyJson } from "../hex.vibe"
+import { permitWindow } from "./permit-window.vibe"
 import { Transport } from "./transport.vibe"
 import type { TransportError } from "../errors.vibe"
 
@@ -95,13 +96,14 @@ export function withTransportCache(options: TransportCacheOptions = {}) {
             try Ref.update(cacheRef, (state) => {
               // A mutation or another fill may have completed during this request.
               if (state.generation !== generation || state.entries.has(keyStr)) return state
-              const next = new Map(state.entries)
+              // This map belongs to one generation. No fiber can interleave during the update.
+              const next = state.entries
               if (next.size >= maxEntries) {
                 const firstKey = next.keys().next().value
                 if (firstKey !== undefined) next.delete(firstKey)
               }
               next.set(keyStr, value)
-              return { generation, entries: next }
+              return state
             })
           }
           return value
@@ -137,22 +139,14 @@ export function withTransportRateLimit(options: TransportRateLimitOptions) {
     effect {
       const inner = try Transport
       const lock = try Semaphore.make(1)
-      const timestampsRef = try Ref.make<readonly number[]>([])
+      const admit = permitWindow(limit, windowMs)
 
       effect function acquirePermit(): void!never {
         while (true) {
           const waitMs = try lock.withPermits(1)(
             effect {
               const now = try Clock.currentTimeMillis
-              const cutoff = now - windowMs
-              const active = (try Ref.get(timestampsRef)).filter((t) => t > cutoff)
-              if (active.length < limit) {
-                try Ref.set(timestampsRef, [...active, now])
-                return 0
-              }
-              const oldest = active[0] ?? now
-              try Ref.set(timestampsRef, active)
-              return Math.max(1, oldest + windowMs - now)
+              return admit(now)
             },
           )
           if (waitMs <= 0) return

@@ -118,7 +118,8 @@ remain responsible for method-specific result types. Raw `rpc` passes through
 notification and response payloads without these checks.
 
 `withTransportCache()` stores up to 512 entries by default. Set `maxEntries: 0` to
-disable caching. A transaction or receipt needs both a block hash and block number
+disable caching. Hits preserve insertion order, so a full cache evicts the oldest fill.
+A transaction or receipt needs both a block hash and block number
 before it can be cached. Mutation requests and raw RPC clear the cache even when a reply is lost. Reads already in progress still return to their callers but cannot refill
 the cleared cache. Use an uncached transport to track external reorganizations.
 
@@ -328,6 +329,13 @@ pnpm run test:fuzz
 pnpm run build && pnpm run bench
 pnpm run bench -- --smoke
 ```
+
+The transport benchmarks cover repeated cache hits, a cold fill of 512 keys,
+4,096 reads cycling over 513 keys in a 512-entry cache, and 4,096 permitted
+requests in one rate-limit window. Each fill, churn, or burst sample starts
+with a fresh layer and checks every result and the upstream call count.
+Reported microseconds per request include the layer setup amortized over
+the batch. The burst measures admission without sleeping.
 
 ### Contributor CI & Native Interop
 
