@@ -512,6 +512,11 @@ theorem cursor_follows_deliveries (height : Nat) (replies : List Bool) :
   | cons available rest ih =>
     cases available <;> simp [nextHeight, ih] <;> omega
 
+/-- Resuming from a saved cursor gives the same height as processing both batches together. -/
+theorem nextHeight_append (height : Nat) (first second : List Bool) :
+    nextHeight height (first ++ second) = nextHeight (nextHeight height first) second := by
+  simp only [cursor_follows_deliveries, List.count_append, Nat.add_assoc]
+
 theorem missing_final_height_stays_pending (height misses : Nat) :
     nextHeight height (List.replicate misses false) = height := by
   induction misses with
