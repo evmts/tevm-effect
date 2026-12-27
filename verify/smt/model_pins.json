@@ -1,7 +1,7 @@
 {
   "src/platform/close.ts": "b90f3c27250f7de8438fbc647f48f62a1b11c7717d72494b0894addc776b4138",
-  "src/platform/node.vibe": "f29553703c562f4f95f4f410e373f13a06980cbff3296feecfa9dcbd1562434e",
-  "src/platform/wasm.vibe": "1918264d5eba56ffea8995cc1173ac743fd57f0e83cbbb4c785442d958ffc067",
+  "src/platform/node.vibe": "ea6253d47751b652164ace5604b132f534112c4f013f7c30dd0a9fe83fcdd913",
+  "src/platform/wasm.vibe": "48ce36c1195a96ee99f7d6cdd64459ba63750c692a9d69673f78df73f54b5d6d",
   "src/replay/op-stack.vibe": "491a6941fc2912dce3bc9aa261c742ab1e1705436d493b37cf306989d5cafd23",
   "src/testing/memory-backend.vibe": "124b7cfc85d4f0ea6fd9db1bfe5366f4b1df38132c467a078bbb4676ec9da079",
   "src/testing/transaction-pool.vibe": "7c341490c79971690a28255fa1042bbc5e4f7b15e620239aa4f93f0e2a4689cc",
