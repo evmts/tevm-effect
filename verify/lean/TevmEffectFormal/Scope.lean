@@ -39,6 +39,11 @@ theorem dependencies (s : Services) :
       s.common = true ∧ s.backend = true := by
   simp [buildCore, codecLayer, transportLayer, engineLayer]
 
+-- Rebuilding the modeled service graph cannot change its availability.
+theorem buildCore_idempotent (s : Services) :
+    buildCore (buildCore s) = buildCore s := by
+  rfl
+
 -- TransportFromEvm.request maps only failures, retaining the cause. The method here is the resolved method.
 def bridge {E A : Type} (method : String) : Except E A → Except (String × E) A
   | .error e => .error (method, e)

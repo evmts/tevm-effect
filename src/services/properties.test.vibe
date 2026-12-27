@@ -23,6 +23,7 @@ import {
   Transport,
   TransportError,
   utf8ToHex,
+  waitForTransactionReceipt,
   withSnapshot,
   withTransportCache,
   withTransportHooks,
@@ -260,6 +261,25 @@ describe("static ABI words", () => {
       }
     },
   )
+})
+
+describe("receipt polling", () => {
+  it.effect("times out after a single missing receipt without sleeping again", effect () => {
+    const txHash: Hex = "0x1111111111111111111111111111111111111111111111111111111111111111"
+    const calls: unknown[] = []
+    const transport = testTransport(effect (method, params) => {
+      calls.push([method, params])
+      return null
+    })
+
+    provide transport {
+      const tag = waitForTransactionReceipt(txHash, { maxAttempts: 1 }) catch (e) => e._tag
+      try Effect.try(() => {
+        assert.strictEqual(tag, "ReceiptTimeoutError")
+        assert.deepStrictEqual(calls, [["eth_getTransactionReceipt", [txHash]]])
+      })
+    }
+  })
 })
 
 describe("transaction cache", () => {
