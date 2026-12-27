@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest"
 import {
   classifyRpcError,
+  ExecutionRevertedError,
   NodeClosedError,
   toTransportError,
   TransportError,
@@ -14,9 +15,18 @@ describe("RPC error precedence", () => {
     expect(classified).toMatchObject({ _tag: "JsonRpcInvalidParamsError", data: payload.data })
   })
 
-  it("recognizes revert messages on non-standard server codes without requiring lowercase text", () => {
-    const failure = classifyRpcError("eth_call", { code: -32099, message: "Execution REVERTED", data: "0xdead" })
-    expect(failure).toMatchObject({ _tag: "ExecutionRevertedError", data: "0xdead" })
+  it.each([-32099, -32000, 0])("retains server code %i on a message-classified revert", (code) => {
+    const payload = { code, message: "Execution REVERTED", data: "0xdead" }
+    const failure = classifyRpcError("eth_call", payload)
+    expect(failure).toMatchObject({ _tag: "ExecutionRevertedError", ...payload })
+    const wrapped = toTransportError("memory", "batch", failure)
+    expect(wrapped).toMatchObject({ method: "eth_call", ...payload })
+    expect(wrapped.cause).toBe(failure)
+  })
+
+  it("defaults to code 3 for a manually constructed revert without a wire code", () => {
+    const failure = new ExecutionRevertedError({ method: "eth_call", message: "failed" })
+    expect(toTransportError("memory", undefined, failure).code).toBe(3)
   })
 
   it("uses explicit revert status even without a matching text marker", () => {

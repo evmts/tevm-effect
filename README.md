@@ -141,6 +141,8 @@ the cleared cache. Use an uncached transport to track external reorganizations.
 
 `EvmLive` creates its node with `{ chainId, hardfork }` from `Common`. To open a persistent `flat_lsm` full client, call `ZevmBackend.createNode(config)` inside a `Scope` (or wrap `ZevmBackendNode` in a custom Layer). When none of the full-client fields are specified, `ZevmBackendNode` automatically falls back to `{ chain_id }` only for the `ZEVM_INIT_FAILED` configuration error from `@evmts/zevm@0.1.0`, which rejects the `hardfork` key. Later versions propagate constructor errors without dropping the requested fork. Passing any full-client option forwards the full config directly and requires a `flat_lsm`-capable `@evmts/zevm` build (fails with `ZevmBindingError` otherwise).
 
+`ZevmBackendWasm` accepts the standard `{ chainId, hardfork }` configuration from `EvmLive` and sends only `chainId` to the reactor. It rejects any full-client option with `ZevmBindingError` before instantiation, including explicit `0` or `false` values. Omit those options on WebAssembly or use `ZevmBackendNode`.
+
 ```ts
 import { Effect } from "effect"
 import { ZevmBackend, type NativeNodeConfig } from "@tevm/effect"

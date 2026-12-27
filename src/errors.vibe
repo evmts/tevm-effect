@@ -46,6 +46,7 @@ export error JsonRpcInternalError {
 }
 
 export error ExecutionRevertedError {
+  code?: number
   method: string
   message: string
   data?: string
@@ -185,6 +186,7 @@ export function classifyRpcError(method: string, payload: RawJsonRpcError): RpcE
   const lowerMessage = message.toLowerCase()
   if (code === 3 || lowerMessage.includes("revert")) {
     return new ExecutionRevertedError({
+      code,
       method,
       message,
       data: typeof data === "string" ? data : undefined,
@@ -210,16 +212,6 @@ export function toTransportError(transport: string, method: string | undefined, 
   if (err instanceof JsonRpcMethodNotFoundError) {
     return new TransportError({ transport, method: err.method, code: -32601, message: err.message, cause: err })
   }
-  if (err instanceof JsonRpcInvalidParamsError) {
-    return new TransportError({
-      transport,
-      method: err.method,
-      code: -32602,
-      message: err.message,
-      data: err.data,
-      cause: err,
-    })
-  }
   if (err instanceof ModeUnsupportedError) {
     return new TransportError({ transport, method: err.method, code: -32010, message: err.message, cause: err })
   }
@@ -235,25 +227,13 @@ export function toTransportError(transport: string, method: string | undefined, 
   if (err instanceof GasCapExceededError) {
     return new TransportError({ transport, method: err.method, code: -32000, message: err.message, cause: err })
   }
-  if (err instanceof ExecutionRevertedError) {
-    return new TransportError({
-      transport,
-      method: err.method,
-      code: 3,
-      message: err.message,
-      data: err.data,
-      cause: err,
-    })
+  if (err instanceof JsonRpcInvalidParamsError) {
+    const { method, message, data } = err
+    return new TransportError({ transport, method, code: -32602, message, data, cause: err })
   }
-  if (err instanceof JsonRpcInternalError) {
-    return new TransportError({
-      transport,
-      method: err.method,
-      code: err.code,
-      message: err.message,
-      data: err.data,
-      cause: err,
-    })
+  if (err instanceof ExecutionRevertedError || err instanceof JsonRpcInternalError) {
+    const code = err.code ?? 3
+    return new TransportError({ transport, method: err.method, code, message: err.message, data: err.data, cause: err })
   }
   if (err instanceof NodeClosedError) {
     return new TransportError({ transport, method, message: `Node is closed during ${err.operation}`, cause: err })
