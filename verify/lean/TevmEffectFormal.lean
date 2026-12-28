@@ -9,7 +9,8 @@ import TevmEffectFormal.Scope
      - Preservation of strictly older snapshots (`sid' < sid`) for nested reverts
      - Strict monotonicity of assigned snapshot IDs
      - Unknown snapshot revert is a pure no-op returning `false`
-     - `withSnapshot` restores pre-scope state across all exit outcomes
+     - A successful rollback restores pre-scope state across all body outcomes
+     - Nested releases preserve the first failure or interruption
   2. EIP-1559 `effectiveGasPrice` bounds (exact model of `src/replay/op-stack.vibe`):
      - `effectiveGasPrice ≤ maxFeePerGas` (under EIP-1559 validity `baseFee ≤ maxFeePerGas`)
      - `baseFee ≤ effectiveGasPrice`
@@ -382,7 +383,7 @@ inductive EffectOutcome (A E : Type) where
   | interrupted
   deriving DecidableEq, Repr
 
-/-- Model of `withSnapshot(effect)` (`Effect.acquireRelease` over `zevm_snapshot`/`zevm_revert`). -/
+/-- Model of `withSnapshot(effect)` (`Effect.acquireUseRelease` over `zevm_snapshot`/`zevm_revert`). -/
 def runWithSnapshot {State A E : Type}
     (m : SnapshotMachine State)
     (body : State → State × EffectOutcome A E) :
@@ -394,8 +395,8 @@ def runWithSnapshot {State A E : Type}
   (outcome, mReverted)
 
 /-- Theorem 5 (`withSnapshot` Resource Safety):
-    Regardless of whether the inner Effect succeeds, fails with a typed error, or is interrupted,
-    `withSnapshot` always restores the exact pre-scope EVM state and preserves outcome. -/
+    In this model the body can only change the current state, so the fresh snapshot
+    remains available for rollback on success, typed failure and interruption. -/
 theorem withSnapshot_restores_state {State A E : Type}
     (m : SnapshotMachine State)
     (body : State → State × EffectOutcome A E) :
@@ -403,6 +404,38 @@ theorem withSnapshot_restores_state {State A E : Type}
     (runWithSnapshot m body).1 = (body m.current).2 := by
   unfold runWithSnapshot
   simp [takeSnapshot, revertSnapshot, lookupSnapshot]
+
+/-- A rollback can fail independently of the body. Here E includes transport
+    errors. This models the visible exit, without assuming state restoration
+    when a snapshot has been invalidated or transport fails. -/
+def snapshotRelease {A E : Type} (body : EffectOutcome A E) (failure : Option E) :
+    EffectOutcome A E :=
+  match body with
+  | .succeeded a => match failure with
+    | none => .succeeded a
+    | some e => .failed e
+  | .failed e => .failed e
+  | .interrupted => .interrupted
+
+/-- For nested scopes in release order (inner first), a failed or interrupted
+    body keeps its exit. After success only the first rollback failure is visible. -/
+theorem snapshotRelease_nested {A E : Type} (body : EffectOutcome A E)
+    (failures : List (Option E)) :
+    failures.foldl snapshotRelease body = snapshotRelease body (failures.findSome? id) := by
+  induction failures generalizing body with
+  | nil => cases body <;> rfl
+  | cons head tail ih =>
+    rw [List.foldl_cons, ih]
+    cases head <;> cases body <;> rfl
+
+/-- With no rollback errors, any nesting depth preserves the original exit. -/
+theorem snapshotRelease_clean {A E : Type} (body : EffectOutcome A E) (n : Nat) :
+    (List.replicate n none).foldl snapshotRelease body = body := by
+  induction n with
+  | zero => rfl
+  | succ n ih =>
+    have clean : snapshotRelease body none = body := by cases body <;> rfl
+    rw [List.replicate_succ, List.foldl_cons, clean, ih]
 
 /-! ## 2. EIP-1559 `effectiveGasPrice` Bounds (`src/replay/op-stack.vibe`) -/
 

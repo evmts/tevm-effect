@@ -104,6 +104,27 @@ describe("Action boundaries and scoped mutations", () => {
     }
   })
 
+  it.effect("attempts both nested rollbacks and keeps the first failure", effect () => {
+    const inner = new TransportError({ transport: "test", message: "inner rollback" })
+    const outer = new TransportError({ transport: "test", message: "outer rollback" })
+    const released: unknown[] = []
+    let next = 0
+    const mock = testTransport(effect (method, params) => {
+      if (method === "zevm_snapshot") {
+        next += 1
+        return next === 1 ? "0x1" : "0x2"
+      }
+      released.push(params[0])
+      if (params[0] === "0x2") throw inner
+      throw outer
+    })
+    provide mock {
+      const result = withSnapshot(withSnapshot(Effect.void)) catch (e) => e === inner
+      try Effect.try(() => assert.strictEqual(result, true))
+      try Effect.try(() => assert.deepStrictEqual(released, ["0x2", "0x1"]))
+    }
+  })
+
   it.effect("classifies a revert that mentions the gas limit as ExecutionRevertedError", effect () => {
     const reverted = classifyRpcError("eth_call", {
       code: -32000,
