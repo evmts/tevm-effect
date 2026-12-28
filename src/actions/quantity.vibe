@@ -1,4 +1,6 @@
 import { TransportError } from "../errors.vibe"
+import { formatBlockSelector, formatStateOverrideSet, formatTransactionRequest, toQuantityHex } from "../hex.vibe"
+import type { BlockSelector, QuantityHex, StateOverrideSet, TransactionRequest } from "../types.vibe"
 
 /** Check numeric arguments before formatting or starting a batch of account mutations. */
 export effect function validateQuantity(
@@ -16,4 +18,63 @@ export effect function validateQuantity(
       message: "Expected a non-negative bigint or safe integer",
     })
   }
+}
+
+// The formatters in hex.vibe turn a negative or fractional number into a different valid one.
+// Actions build their parameters here instead, so a bad number fails before any request.
+
+/** Check a quantity, then format it for the wire. */
+export effect function quantityParam(
+  method: string,
+  value: bigint | number | QuantityHex,
+): QuantityHex!TransportError {
+  try validateQuantity(method, value)
+  return toQuantityHex(value)
+}
+
+/** Check a block selector, then format it. An absent selector means "latest". */
+export effect function blockParam(method: string, block?: BlockSelector): string!TransportError {
+  try validateQuantity(method, block)
+  return formatBlockSelector(block)
+}
+
+/** Check every quantity in a transaction, then format it. */
+export effect function transactionParam(
+  method: string,
+  tx: TransactionRequest,
+): Record<string, unknown>!TransportError {
+  const quantities = [
+    tx.gas,
+    tx.gasPrice,
+    tx.maxFeePerGas,
+    tx.maxPriorityFeePerGas,
+    tx.maxFeePerBlobGas,
+    tx.value,
+    tx.nonce,
+    tx.chainId,
+    tx.type,
+    ...(tx.authorizationList ?? []).flatMap((entry) => [
+      entry.chainId,
+      entry.nonce,
+      entry.yParity,
+      entry.r,
+      entry.s,
+    ]),
+  ]
+  for (const value of quantities) {
+    try validateQuantity(method, value)
+  }
+  return formatTransactionRequest(tx)
+}
+
+/** Check every balance and nonce in a state override set, then format it. */
+export effect function overridesParam(
+  method: string,
+  overrides: StateOverrideSet,
+): Record<string, unknown>!TransportError {
+  for (const { balance, nonce } of Object.values(overrides)) {
+    try validateQuantity(method, balance)
+    try validateQuantity(method, nonce)
+  }
+  return formatStateOverrideSet(overrides)
 }

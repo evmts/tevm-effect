@@ -200,13 +200,24 @@ export const AbiCodecZevm = Layer.effect(
       )
     }
 
+    // ABI signatures repeat for every call and log, and each miss is a transport request.
+    const signatureHashes = new Map<string, Hash32>()
+
+    effect function hashSignature(sig: string): Hash32!CodecError {
+      const known = signatureHashes.get(sig)
+      if (known !== undefined) return known
+      const hash = try keccak256(utf8HexOfSignature(sig))
+      signatureHashes.set(sig, hash)
+      return hash
+    }
+
     return {
       keccak256,
       effect encodeFunctionData(abi: Abi, functionName: string, args: readonly unknown[] = []) {
         const fn = try selectFunction(abi, functionName, "encodeFunctionData", args.length)
         const inputs = fn.inputs ?? []
         const sig = buildSignature(fn.name, inputs)
-        const hash = try keccak256(utf8HexOfSignature(sig))
+        const hash = try hashSignature(sig)
         const selector = hash.slice(0, 10)
         let encodedArgs = ""
         for (let i = 0; i < inputs.length; i++) {
@@ -261,7 +272,7 @@ export const AbiCodecZevm = Layer.effect(
           const eventName = raw.name
           const inputs = raw.inputs ?? []
           const sig = buildSignature(eventName, inputs)
-          const hash = try keccak256(utf8HexOfSignature(sig))
+          const hash = try hashSignature(sig)
           if (hash.toLowerCase() !== topic0) continue
 
           const decodedArgs: Record<string, unknown> = {}

@@ -2,8 +2,8 @@
 // Every action depends solely on the injected `Transport` service.
 
 import { TransportError } from "../errors.vibe"
-import { toQuantityHex } from "../hex.vibe"
 import { Transport } from "../services/transport.vibe"
+import { quantityParam } from "./quantity.vibe"
 import type { Hash32, Hex } from "../types.vibe"
 
 export interface ForkchoiceStateV1 {
@@ -112,7 +112,10 @@ export effect function engineGetPayloadBodiesByRange(
   const transport = try Transport
   return try transport.request<readonly (Readonly<Record<string, unknown>> | null)[]>(
     `engine_getPayloadBodiesByRange${version}`,
-    [toQuantityHex(startBlockNumber), toQuantityHex(count)],
+    [
+      try quantityParam(`engine_getPayloadBodiesByRange${version}`, startBlockNumber),
+      try quantityParam(`engine_getPayloadBodiesByRange${version}`, count),
+    ],
   )
 }
 

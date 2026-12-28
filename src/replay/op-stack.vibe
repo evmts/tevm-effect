@@ -1,6 +1,6 @@
 // Base & OP Stack chain fork schedule, B20 precompile guards, and L1/L2 gas rules.
 
-import type { B20Version, CallHardfork } from "./wasm-call-abi.ts"
+import { type B20Version, type CallHardfork, HARDFORKS } from "./wasm-call-abi.ts"
 
 export type OpFork =
   | "bedrock"
@@ -40,6 +40,8 @@ export interface ReplayChainConfig {
   readonly name: string
   readonly isOpStack: boolean
   readonly opForks: Readonly<Partial<Record<OpFork, bigint>>>
+  /** Activation timestamps outside the OP Stack. Blocks before the first one use `defaultHardfork`. */
+  readonly evmForks?: Readonly<Partial<Record<CallHardfork, bigint>>>
   readonly defaultHardfork: CallHardfork
 }
 
@@ -95,6 +97,11 @@ export const BASE_SEPOLIA_REPLAY: ReplayChainConfig = {
     granite: 1723478400n,
     holocene: 1732633200n,
     isthmus: 1744905600n,
+    jovian: 1763568001n,
+    azul: 1776708000n,
+    beryl: 1781805600n,
+    cobalt: 1790186400n,
+    denim: 1792605600n,
   },
 }
 
@@ -102,7 +109,17 @@ export const ETH_MAINNET_REPLAY: ReplayChainConfig = {
   chainId: 1n,
   name: "Ethereum",
   isOpStack: false,
-  defaultHardfork: "osaka",
+  // Replay starts at Istanbul, the first fork with today's calldata prices.
+  defaultHardfork: "istanbul",
+  evmForks: {
+    berlin: 1618481223n,
+    london: 1628166822n,
+    merge: 1663224179n,
+    shanghai: 1681338455n,
+    cancun: 1710338135n,
+    prague: 1746612311n,
+    osaka: 1764798551n,
+  },
   opForks: {},
 }
 
@@ -117,6 +134,15 @@ export function chainConfigForId(chainId: bigint): ReplayChainConfig {
     defaultHardfork: "osaka",
     opForks: {},
   }
+}
+
+function evmForkOfConfig(config: ReplayChainConfig, timestamp: bigint): CallHardfork {
+  let active = config.defaultHardfork
+  for (const fork of HARDFORKS) {
+    const activation = config.evmForks?.[fork]
+    if (activation !== undefined && activation <= timestamp) active = fork
+  }
+  return active
 }
 
 function evmForkOfOp(fork: OpFork): CallHardfork {
@@ -153,7 +179,7 @@ export function replayRulesAt(config: ReplayChainConfig, timestamp: bigint): Rep
       }
     }
   }
-  const evmFork: CallHardfork = opFork !== undefined ? evmForkOfOp(opFork) : config.defaultHardfork
+  const evmFork: CallHardfork = opFork !== undefined ? evmForkOfOp(opFork) : evmForkOfConfig(config, timestamp)
   const opIdx = opFork === undefined ? -1 : OP_FORKS.indexOf(opFork)
   const opAtLeast = (f: OpFork): boolean => opIdx >= 0 && opIdx >= OP_FORKS.indexOf(f)
   const isOsaka = evmFork === "osaka"
@@ -255,4 +281,25 @@ export function intrinsicGas(
   gas += smallToBigInt(accessListAddresses) * 2400n + smallToBigInt(accessListSlots) * 1900n
   gas += smallToBigInt(authorizationCount) * 25_000n
   return gas
+}
+
+/** EIP-7623: the least a Prague or later transaction pays for its calldata, whatever it executes. */
+export function calldataFloorGas(input: Uint8Array): bigint {
+  let tokens = 0n
+  for (let i = 0; i < input.length; i++) tokens += input[i] === 0 ? 1n : 4n
+  return 21_000n + tokens * 10n
+}
+
+/** Receipt gas: the EIP-3529 refund cap (EIP-2200's before London) applies first, then the calldata floor. */
+export function transactionGasUsed(
+  rules: Pick<ReplayForkRules, "evmFork" | "isPrague">,
+  input: Uint8Array,
+  gasSpent: bigint,
+  gasRefund: bigint,
+): bigint {
+  const isLondon = HARDFORKS.indexOf(rules.evmFork) >= HARDFORKS.indexOf("london")
+  const maxRefund = gasSpent / (isLondon ? 5n : 2n)
+  const used = gasSpent - (gasRefund < maxRefund ? gasRefund : maxRefund)
+  const floor = rules.isPrague ? calldataFloorGas(input) : 0n
+  return used > floor ? used : floor
 }

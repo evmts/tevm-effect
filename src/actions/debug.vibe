@@ -1,8 +1,8 @@
 // Debug and raw inspection actions backed by injected Transport.
 
 import { TransportError } from "../errors.vibe"
-import { formatBlockSelector, formatTransactionRequest } from "../hex.vibe"
 import { Transport } from "../services/transport.vibe"
+import { blockParam, transactionParam } from "./quantity.vibe"
 import type { BlockSelector, Hash32, Hex, TraceOptions, TraceResult, TransactionRequest } from "../types.vibe"
 
 export effect function debugTraceCall(
@@ -11,7 +11,7 @@ export effect function debugTraceCall(
   options?: TraceOptions,
 ): TraceResult!TransportError!Transport {
   const transport = try Transport
-  const params: unknown[] = [formatTransactionRequest(tx), formatBlockSelector(block)]
+  const params: unknown[] = [try transactionParam("debug_traceCall", tx), try blockParam("debug_traceCall", block)]
   if (options !== undefined) {
     params.push(options)
   }
@@ -25,12 +25,12 @@ export effect function debugGetBadBlocks(): (readonly unknown[])!TransportError!
 
 export effect function debugGetRawBlock(block: BlockSelector): (Hex | null)!TransportError!Transport {
   const transport = try Transport
-  return try transport.request<Hex | null>("debug_getRawBlock", [formatBlockSelector(block)])
+  return try transport.request<Hex | null>("debug_getRawBlock", [try blockParam("debug_getRawBlock", block)])
 }
 
 export effect function debugGetRawHeader(block: BlockSelector): (Hex | null)!TransportError!Transport {
   const transport = try Transport
-  return try transport.request<Hex | null>("debug_getRawHeader", [formatBlockSelector(block)])
+  return try transport.request<Hex | null>("debug_getRawHeader", [try blockParam("debug_getRawHeader", block)])
 }
 
 export effect function debugGetRawReceipts(
@@ -38,7 +38,7 @@ export effect function debugGetRawReceipts(
 ): (readonly Hex[] | null)!TransportError!Transport {
   const transport = try Transport
   return try transport.request<readonly Hex[] | null>("debug_getRawReceipts", [
-    formatBlockSelector(block),
+    try blockParam("debug_getRawReceipts", block),
   ])
 }
 

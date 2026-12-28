@@ -197,6 +197,74 @@ describe("forkTraceTransaction intra-block state", () => {
   })
 })
 
+// Clears slot 0: SSTORE(0, 0) and STOP. Two pushes, a 2100 cold access and a 2900 write, with 4800 gas refunded.
+const CLEAR_SLOT_CODE = "0x5f5f5500"
+
+describe("replayed gas matches the receipt", () => {
+  it.effect("subtracts the storage refund and pays the sender back for it", effect () => {
+    const vault = address("05")
+    const reader = address("06")
+    const layer = forkLayer({
+      codes: { [vault]: CLEAR_SLOT_CODE, [reader]: "0x33315f5260205ff3" }, // reader returns BALANCE(CALLER)
+      slots: { [vault]: "0x1" },
+      transactions: [legacyTx(0, { to: vault }), legacyTx(1, { to: reader })],
+    })
+    provide layer {
+      const cleared = try forkTraceTransaction(txHash(0), 10n)
+      const read = try forkTraceTransaction(txHash(1), 10n)
+      const simulated = try forkSimulate({ blockNumber: 9n, from: SENDER, to: vault })
+      const gasUsed = 21_000n + 5_004n - 4_800n
+      try Effect.try(() => {
+        assert.strictEqual(cleared.frame.gasUsed, gasUsed)
+        assert.strictEqual(simulated.gasUsed, gasUsed)
+        assert.strictEqual(toHex(read.frame.output), uint256(INITIAL_BALANCE - gasUsed * 300n - 100_000n * 300n))
+      })
+    }
+  })
+
+  it.effect("caps the refund at a fifth of the gas spent", effect () => {
+    const vault = address("07")
+    // Clears slots 0, 1 and 2: 15,014 gas spent, 14,400 refundable.
+    const code = "0x5f5f55" + "5f600155" + "5f600255" + "00"
+    provide forkLayer({ codes: { [vault]: code }, slots: { [vault]: "0x1" } }) {
+      const res = try forkSimulate({ blockNumber: 9n, from: SENDER, to: vault })
+      const spent = 21_000n + 15_014n
+      try Effect.try(() => {
+        assert.strictEqual(res.gasUsed, spent - spent / 5n)
+      })
+    }
+  })
+
+  it.effect("refuses a value or gas limit that does not fit its field instead of wrapping it", effect () => {
+    provide forkLayer({}) {
+      const bad = [{ value: -1n }, { value: 1n << 256n }, { gas: 1n << 64n }, { gas: -1n }]
+      const fields: Array<unknown> = []
+      for (const input of bad) {
+        const failure = try Effect.flip(forkSimulate({ blockNumber: 9n, from: SENDER, to: address("09"), ...input }))
+        fields.push(failure._tag === "InvalidReplayInput" ? failure.field : failure._tag)
+      }
+      try Effect.try(() => assert.deepStrictEqual(fields, ["value", "value", "gas", "gas"]))
+    }
+  })
+
+  it.effect("charges the EIP-7623 calldata floor and rejects a gas limit below it", effect () => {
+    // 100 nonzero and 50 zero bytes: 450 tokens. Standard intrinsic gas is 22,800 and the floor is 25,500.
+    const data = "0x" + "".padEnd(200, "f") + "".padEnd(100, "0")
+    provide forkLayer({ transactions: [legacyTx(0, { to: address("08"), input: data })] }) {
+      const { frame } = try forkTraceTransaction(txHash(0), 10n)
+      const at = try forkSimulate({ blockNumber: 9n, from: SENDER, to: address("08"), data, gas: 25_500n })
+      const below = try Effect.flip(
+        forkSimulate({ blockNumber: 9n, from: SENDER, to: address("08"), data, gas: 25_499n }),
+      )
+      try Effect.try(() => {
+        assert.strictEqual(frame.gasUsed, 25_500n)
+        assert.strictEqual(at.gasUsed, 25_500n)
+        assert.strictEqual(below._tag, "InvalidReplayInput")
+      })
+    }
+  })
+})
+
 describe("forkSimulate contract creation", () => {
   it.effect("derives the created address from the sender nonce at the fork block", effect () => {
     const created: Array<string | undefined> = []

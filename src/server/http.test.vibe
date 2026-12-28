@@ -83,7 +83,7 @@ describe("Platform-Agnostic Effect HTTP JSON-RPC Server", () => {
           assert.strictEqual(response.headers["access-control-allow-origin"], "*")
           assert.deepStrictEqual(JSON.parse(text), {
             jsonrpc: "2.0",
-            id: null,
+            id: 7,
             error: { code: -32000, message: "Internal error" },
           })
           assert.deepStrictEqual(summaries, [{ operation: "rpc", outcome: "failure", durationMs: 0 }])

@@ -28,7 +28,8 @@ function failedDispatch(input: unknown, code: number) {
   const unknownId = { jsonrpc: "2.0", id: null, error }
   if (!Array.isArray(input)) {
     const request = readRequest(input)
-    return request !== undefined && request.id === undefined ? null : unknownId
+    if (request === undefined) return unknownId
+    return request.id === undefined ? null : { jsonrpc: "2.0", id: request.id, error }
   }
   if (input.length === 0) return unknownId
   const replies: unknown[] = []

@@ -51,6 +51,7 @@ describe("intrinsic gas", () => {
       for (const params of [
         { to, gas: 20999n },
         { to, gas: 21019n, data: "0x00ff" },
+        { to, gas: 21049n, data: "0x00ff" }, // covers the 21,020 intrinsic cost but not the EIP-7623 floor
         { gas: 52999n },
         { gas: 53017n, data: "0xff" },
       ]) {
@@ -62,12 +63,12 @@ describe("intrinsic gas", () => {
     expect(stateRequests).toEqual([])
   })
 
-  it("allows exactly the intrinsic cost for calls to an empty account", async () => {
+  it("allows exactly the calldata floor for calls to an empty account", async () => {
     const { stack, reads } = fixture()
-    const call = forkSimulate({ blockNumber: 10n, from, to, gas: 21020n, data: "0x00ff" })
+    const call = forkSimulate({ blockNumber: 10n, from, to, gas: 21050n, data: "0x00ff" })
     const result = await Effect.runPromise(Effect.provide(call, stack))
     expect(result.status).toBe("success")
-    expect(result.gasUsed).toBe(21020n)
+    expect(result.gasUsed).toBe(21050n)
     expect(reads.get("0xa")).toBe(2)
   })
 })

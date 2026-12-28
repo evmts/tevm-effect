@@ -4,17 +4,7 @@
 // or interruption), scoped `withImpersonation`, and `StateStorage`-integrated persistence!
 
 import { CodecError, JsonRpcParseError, SnapshotNotFoundError, StorageError, TransportError } from "../errors.vibe"
-import {
-  formatBlockSelector,
-  formatStateOverrideSet,
-  formatTransactionRequest,
-  hexToUtf8,
-  parseJson,
-  parseQuantityHex,
-  stringifyJson,
-  toQuantityHex,
-  utf8ToHex,
-} from "../hex.vibe"
+import { hexToUtf8, parseJson, parseQuantityHex, stringifyJson, utf8ToHex } from "../hex.vibe"
 import { StateStorage } from "../services/storage.vibe"
 import { Transport } from "../services/transport.vibe"
 import type {
@@ -38,8 +28,8 @@ import type {
   StateDump,
 } from "../types.vibe"
 
-import { acquireImpersonation } from "./impersonation.vibe"
-import { validateQuantity } from "./quantity.vibe"
+import { startImpersonation, stopImpersonation } from "./impersonation.vibe"
+import { blockParam, overridesParam, quantityParam, transactionParam, validateQuantity } from "./quantity.vibe"
 
 // Call / Execution
 
@@ -49,9 +39,10 @@ import { validateQuantity } from "./quantity.vibe"
  */
 export effect function tevmCall(params: CallParams): CallResult!TransportError!Transport {
   const transport = try Transport
-  const tx = formatTransactionRequest(params)
+  const submits = params.addToMempool || params.addToBlockchain
+  const tx = try transactionParam(submits ? "eth_sendTransaction" : "eth_call", params)
 
-  if (params.addToMempool || params.addToBlockchain) {
+  if (submits) {
     if (tx["from"] === undefined) {
       const accounts = try transport.request<readonly Address[]>("eth_accounts")
       if (accounts.length > 0) {
@@ -70,9 +61,9 @@ export effect function tevmCall(params: CallParams): CallResult!TransportError!T
     return { rawData: "0x", txHash, receipt }
   }
 
-  const rpcParams: unknown[] = [tx, formatBlockSelector(params.blockTag)]
+  const rpcParams: unknown[] = [tx, try blockParam("eth_call", params.blockTag)]
   if (params.stateOverride !== undefined) {
-    rpcParams.push(formatStateOverrideSet(params.stateOverride))
+    rpcParams.push(try overridesParam("eth_call", params.stateOverride))
   }
   const rawData = try transport.request<Hex>("eth_call", rpcParams)
   return { rawData }
@@ -85,7 +76,7 @@ export effect function tevmGetAccount(
   block?: BlockSelector,
 ): AccountState!(TransportError | CodecError)!Transport {
   const transport = try Transport
-  const params: unknown[] = block === undefined ? [address] : [address, formatBlockSelector(block)]
+  const params: unknown[] = block === undefined ? [address] : [address, try blockParam("zevm_getAccount", block)]
   const raw = try transport.request<AccountStateWire>("zevm_getAccount", params)
   return {
     address,
@@ -101,14 +92,21 @@ export effect function tevmGetAccount(
  * Preserves unspecified fields by performing individual ZEVM mutations.
  */
 export effect function tevmSetAccount(params: SetAccountParams): void!TransportError!Transport {
+  // Check both before the first write, so a bad nonce cannot leave the balance changed.
   try validateQuantity("zevm_setBalance", params.balance)
   try validateQuantity("zevm_setNonce", params.nonce)
   const transport = try Transport
   if (params.balance !== undefined) {
-    try transport.request<boolean>("zevm_setBalance", [params.address, toQuantityHex(params.balance)])
+    try transport.request<boolean>("zevm_setBalance", [
+      params.address,
+      try quantityParam("zevm_setBalance", params.balance),
+    ])
   }
   if (params.nonce !== undefined) {
-    try transport.request<boolean>("zevm_setNonce", [params.address, toQuantityHex(params.nonce)])
+    try transport.request<boolean>("zevm_setNonce", [
+      params.address,
+      try quantityParam("zevm_setNonce", params.nonce),
+    ])
   }
   if (params.code !== undefined) {
     try transport.request<boolean>("zevm_setCode", [params.address, params.code])
@@ -124,18 +122,16 @@ export effect function tevmSetBalance(
   address: Address,
   balance: bigint | QuantityHex,
 ): boolean!TransportError!Transport {
-  try validateQuantity("zevm_setBalance", balance)
   const transport = try Transport
-  return try transport.request<boolean>("zevm_setBalance", [address, toQuantityHex(balance)])
+  return try transport.request<boolean>("zevm_setBalance", [address, try quantityParam("zevm_setBalance", balance)])
 }
 
 export effect function tevmAddBalance(
   address: Address,
   delta: bigint | QuantityHex,
 ): boolean!TransportError!Transport {
-  try validateQuantity("zevm_addBalance", delta)
   const transport = try Transport
-  return try transport.request<boolean>("zevm_addBalance", [address, toQuantityHex(delta)])
+  return try transport.request<boolean>("zevm_addBalance", [address, try quantityParam("zevm_addBalance", delta)])
 }
 
 export effect function tevmSetCode(address: Address, code: Hex): boolean!TransportError!Transport {
@@ -147,9 +143,8 @@ export effect function tevmSetNonce(
   address: Address,
   nonce: bigint | number | QuantityHex,
 ): boolean!TransportError!Transport {
-  try validateQuantity("zevm_setNonce", nonce)
   const transport = try Transport
-  return try transport.request<boolean>("zevm_setNonce", [address, toQuantityHex(nonce)])
+  return try transport.request<boolean>("zevm_setNonce", [address, try quantityParam("zevm_setNonce", nonce)])
 }
 
 export effect function tevmSetStorageAt(
@@ -165,9 +160,8 @@ export effect function tevmDeal(
   address: Address,
   value: bigint | QuantityHex,
 ): boolean!TransportError!Transport {
-  try validateQuantity("zevm_deal", value)
   const transport = try Transport
-  return try transport.request<boolean>("zevm_deal", [address, toQuantityHex(value)])
+  return try transport.request<boolean>("zevm_deal", [address, try quantityParam("zevm_deal", value)])
 }
 
 export effect function tevmDealErc20(
@@ -175,9 +169,12 @@ export effect function tevmDealErc20(
   address: Address,
   value: bigint | QuantityHex,
 ): boolean!TransportError!Transport {
-  try validateQuantity("zevm_dealErc20", value)
   const transport = try Transport
-  return try transport.request<boolean>("zevm_dealErc20", [token, address, toQuantityHex(value)])
+  return try transport.request<boolean>("zevm_dealErc20", [
+    token,
+    address,
+    try quantityParam("zevm_dealErc20", value),
+  ])
 }
 
 export effect function tevmSetErc20Allowance(
@@ -186,13 +183,12 @@ export effect function tevmSetErc20Allowance(
   spender: Address,
   value: bigint | QuantityHex,
 ): boolean!TransportError!Transport {
-  try validateQuantity("zevm_setErc20Allowance", value)
   const transport = try Transport
   return try transport.request<boolean>("zevm_setErc20Allowance", [
     token,
     owner,
     spender,
-    toQuantityHex(value),
+    try quantityParam("zevm_setErc20Allowance", value),
   ])
 }
 
@@ -202,10 +198,10 @@ export effect function tevmMine(params: MineParams = {}): boolean!TransportError
   const transport = try Transport
   const rpcParams: unknown[] = []
   if (params.blocks !== undefined || params.intervalSeconds !== undefined) {
-    rpcParams.push(toQuantityHex(params.blocks ?? 1))
+    rpcParams.push(try quantityParam("zevm_mine", params.blocks ?? 1))
   }
   if (params.intervalSeconds !== undefined) {
-    rpcParams.push(toQuantityHex(params.intervalSeconds))
+    rpcParams.push(try quantityParam("zevm_mine", params.intervalSeconds))
   }
   return try transport.request<boolean>("zevm_mine", rpcParams)
 }
@@ -216,10 +212,10 @@ export effect function tevmMineDetailed(
   const transport = try Transport
   const rpcParams: unknown[] = []
   if (params.blocks !== undefined || params.intervalSeconds !== undefined) {
-    rpcParams.push(toQuantityHex(params.blocks ?? 1))
+    rpcParams.push(try quantityParam("zevm_mineDetailed", params.blocks ?? 1))
   }
   if (params.intervalSeconds !== undefined) {
-    rpcParams.push(toQuantityHex(params.intervalSeconds))
+    rpcParams.push(try quantityParam("zevm_mineDetailed", params.intervalSeconds))
   }
   return try transport.request<readonly MinedBlockSummary[]>("zevm_mineDetailed", rpcParams)
 }
@@ -242,7 +238,9 @@ export effect function tevmGetIntervalMining(): bigint!(TransportError | CodecEr
 
 export effect function tevmSetIntervalMining(seconds: number | bigint): boolean!TransportError!Transport {
   const transport = try Transport
-  return try transport.request<boolean>("zevm_setIntervalMining", [toQuantityHex(seconds)])
+  return try transport.request<boolean>("zevm_setIntervalMining", [
+    try quantityParam("zevm_setIntervalMining", seconds),
+  ])
 }
 
 // State Dump / Load & Storage Persistence
@@ -352,16 +350,16 @@ export effect function tevmAutoImpersonateAccount(enabled: boolean): boolean!Tra
 /**
  * Effect-native scoped impersonation: impersonates `address` for the duration of `body`
  * and stops impersonating when the last scope for this transport and address exits.
+ * If `body` succeeds but the account cannot be locked again, the stop failure is returned.
  */
 export effect function withImpersonation<A, E, R>(
   address: Address,
   body: A!E!R,
 ): A!(E | TransportError)!(R | Transport) {
-  return try scoped(
-    effect {
-      try acquireImpersonation(address)
-      return try body
-    },
+  return try Effect.acquireUseRelease(
+    startImpersonation(address),
+    () => scoped(body),
+    (_, exit) => exit._tag === "Success" ? stopImpersonation(address) : Effect.ignore(stopImpersonation(address)),
   )
 }
 
@@ -371,7 +369,9 @@ export effect function tevmIncreaseTime(
   seconds: number | bigint,
 ): bigint!(TransportError | CodecError)!Transport {
   const transport = try Transport
-  const hex = try transport.request<QuantityHex>("zevm_increaseTime", [toQuantityHex(seconds)])
+  const hex = try transport.request<QuantityHex>("zevm_increaseTime", [
+    try quantityParam("zevm_increaseTime", seconds),
+  ])
   return try parseQuantityHex(hex)
 }
 
@@ -379,14 +379,16 @@ export effect function tevmSetNextBlockTimestamp(
   timestamp: number | bigint,
 ): boolean!TransportError!Transport {
   const transport = try Transport
-  return try transport.request<boolean>("zevm_setNextBlockTimestamp", [toQuantityHex(timestamp)])
+  return try transport.request<boolean>("zevm_setNextBlockTimestamp", [
+    try quantityParam("zevm_setNextBlockTimestamp", timestamp),
+  ])
 }
 
 export effect function tevmSetTime(
   timestamp: number | bigint,
 ): bigint!(TransportError | CodecError)!Transport {
   const transport = try Transport
-  const hex = try transport.request<QuantityHex>("zevm_setTime", [toQuantityHex(timestamp)])
+  const hex = try transport.request<QuantityHex>("zevm_setTime", [try quantityParam("zevm_setTime", timestamp)])
   return try parseQuantityHex(hex)
 }
 
@@ -394,7 +396,9 @@ export effect function tevmSetBlockTimestampInterval(
   seconds: number | bigint,
 ): boolean!TransportError!Transport {
   const transport = try Transport
-  return try transport.request<boolean>("zevm_setBlockTimestampInterval", [toQuantityHex(seconds)])
+  return try transport.request<boolean>("zevm_setBlockTimestampInterval", [
+    try quantityParam("zevm_setBlockTimestampInterval", seconds),
+  ])
 }
 
 export effect function tevmRemoveBlockTimestampInterval(): boolean!TransportError!Transport {
@@ -414,7 +418,7 @@ export effect function tevmReset(forkConfig?: ForkConfig | null): boolean!Transp
   }
   const payload: Record<string, unknown> = { url: forkConfig.url }
   if (forkConfig.blockNumber !== undefined) {
-    payload["blockNumber"] = toQuantityHex(forkConfig.blockNumber)
+    payload["blockNumber"] = try quantityParam("zevm_reset", forkConfig.blockNumber)
   }
   return try transport.request<boolean>("zevm_reset", [payload])
 }
@@ -426,7 +430,7 @@ export effect function tevmSetRpcUrl(url: string): boolean!TransportError!Transp
 
 export effect function tevmSetChainId(chainId: number | bigint): boolean!TransportError!Transport {
   const transport = try Transport
-  return try transport.request<boolean>("zevm_setChainId", [toQuantityHex(chainId)])
+  return try transport.request<boolean>("zevm_setChainId", [try quantityParam("zevm_setChainId", chainId)])
 }
 
 export effect function tevmSetCoinbase(address: Address): boolean!TransportError!Transport {
@@ -436,14 +440,18 @@ export effect function tevmSetCoinbase(address: Address): boolean!TransportError
 
 export effect function tevmSetBlockGasLimit(gasLimit: bigint | number): boolean!TransportError!Transport {
   const transport = try Transport
-  return try transport.request<boolean>("zevm_setBlockGasLimit", [toQuantityHex(gasLimit)])
+  return try transport.request<boolean>("zevm_setBlockGasLimit", [
+    try quantityParam("zevm_setBlockGasLimit", gasLimit),
+  ])
 }
 
 export effect function tevmSetNextBlockBaseFeePerGas(
   baseFee: bigint | number,
 ): boolean!TransportError!Transport {
   const transport = try Transport
-  return try transport.request<boolean>("zevm_setNextBlockBaseFeePerGas", [toQuantityHex(baseFee)])
+  return try transport.request<boolean>("zevm_setNextBlockBaseFeePerGas", [
+    try quantityParam("zevm_setNextBlockBaseFeePerGas", baseFee),
+  ])
 }
 
 export effect function tevmSetPrevRandao(prevRandao: Hash32): boolean!TransportError!Transport {
@@ -453,7 +461,7 @@ export effect function tevmSetPrevRandao(prevRandao: Hash32): boolean!TransportE
 
 export effect function tevmSetMinGasPrice(gasPrice: bigint | number): boolean!TransportError!Transport {
   const transport = try Transport
-  return try transport.request<boolean>("zevm_setMinGasPrice", [toQuantityHex(gasPrice)])
+  return try transport.request<boolean>("zevm_setMinGasPrice", [try quantityParam("zevm_setMinGasPrice", gasPrice)])
 }
 
 export effect function tevmDropTransaction(txHash: Hash32): boolean!TransportError!Transport {

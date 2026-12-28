@@ -4,7 +4,15 @@
 
 import { buildCallFrameTree, type CallFrame, decodeErrorStringRevert } from "./call-frames.vibe"
 import { hashHexWithVoltaire } from "./keccak.ts"
-import { chainConfigForId, effectiveGasPrice, intrinsicGas, isGuardedPrecompile, replayRulesAt } from "./op-stack.vibe"
+import {
+  calldataFloorGas,
+  chainConfigForId,
+  effectiveGasPrice,
+  intrinsicGas,
+  isGuardedPrecompile,
+  replayRulesAt,
+  transactionGasUsed,
+} from "./op-stack.vibe"
 import { invalidCallHex, invalidTransactionHex } from "./request-hex.ts"
 import { rpcBytes, rpcQuantity, validTransactionList } from "./rpc-validation.ts"
 import {
@@ -662,8 +670,12 @@ effect function fetchBlockHashIntoOverlay(
     [toHexQuantity(blockNumber), false],
     false,
   )
+  // The engine asks only for hashes the BLOCKHASH window covers, so a missing block is an upstream fault.
   const parsed = parseBlockHeader(raw)
-  overlay.blockHashes.set(blockNumber, parsed?.hash ?? ZERO_HASH)
+  if (parsed === undefined) {
+    throw new StateForkError({ message: `Missing block ${blockNumber.toString()} for BLOCKHASH` })
+  }
+  overlay.blockHashes.set(blockNumber, parsed.hash)
 }
 
 effect function hydrateMissing(
@@ -831,13 +843,22 @@ export effect function forkSimulate(
 ): ForkSimulateResult!ForkReplayError!(CallEngine | ReplayRpc | ReplayMeter) {
   const field = invalidTransactionHex(params.from, params.to, params.data)
   if (field !== undefined) throw new InvalidReplayInput({ field, message: `Invalid hex for ${field}` })
+  // The engine's fixed-width encoding would wrap these silently.
+  if (params.value !== undefined && !rpcQuantity(params.value)) {
+    throw new InvalidReplayInput({ field: "value", message: "value must fit in an unsigned 256-bit integer" })
+  }
+  if (params.gas !== undefined && !rpcQuantity(params.gas, 8)) {
+    throw new InvalidReplayInput({ field: "gas", message: "gas must fit in an unsigned 64-bit integer" })
+  }
   const engine = try CallEngine
   const rpc = try ReplayRpc
   const meter = try ReplayMeter
   const keccak = try ReplayKeccak
 
   const chainIdRaw = try rpcCall<unknown>(rpc, meter, "eth_chainId", [], true)
-  const chainId = parseRpcQuantity(chainIdRaw, 8453n)
+  // A guessed chain would replay under another chain's fork schedule.
+  if (!rpcQuantity(chainIdRaw)) throw new StateForkError({ message: "Malformed eth_chainId result" })
+  const chainId = parseRpcQuantity(chainIdRaw)
   const chainConfig = chainConfigForId(chainId)
 
   const blockHex = toHexQuantity(params.blockNumber)
@@ -864,6 +885,10 @@ export effect function forkSimulate(
   const intrinsic = intrinsicGas(dataBytes, to === undefined, rules.isShanghai, 0, 0, 0)
   if (gasLimit < intrinsic) {
     throw new InvalidReplayInput({ field: "gas", message: `Gas limit is below intrinsic gas ${intrinsic}` })
+  }
+  const floor = rules.isPrague ? calldataFloorGas(dataBytes) : 0n
+  if (gasLimit < floor) {
+    throw new InvalidReplayInput({ field: "gas", message: `Gas limit is below the calldata floor ${floor}` })
   }
   const execGas = gasLimit - intrinsic
 
@@ -908,7 +933,7 @@ export effect function forkSimulate(
 
   const done = try executeWithLazyHydration(engine, rpc, meter, keccak, overlay, callInput, guardVersion)
   const outputBytes = hexToBytes(done.output)
-  const totalGasUsed = intrinsic + done.gasUsed
+  const totalGasUsed = transactionGasUsed(rules, dataBytes, intrinsic + done.gasUsed, done.gasRefund)
   const revertReason = done.status === "revert" ? decodeErrorStringRevert(outputBytes) : undefined
   const logs: ReadonlyArray<ForkExecutionLog> = done.logs.map((l) => ({
     address: l.address.toLowerCase(),
@@ -967,7 +992,9 @@ export effect function forkTraceTransaction(
   const targetHash = txHash.toLowerCase()
 
   const chainIdRaw = try rpcCall<unknown>(rpc, meter, "eth_chainId", [], true)
-  const chainId = parseRpcQuantity(chainIdRaw, 8453n)
+  // A guessed chain would replay under another chain's fork schedule.
+  if (!rpcQuantity(chainIdRaw)) throw new StateForkError({ message: "Malformed eth_chainId result" })
+  const chainId = parseRpcQuantity(chainIdRaw)
   const chainConfig = chainConfigForId(chainId)
 
   const parentNumber = blockNumber - 1n
@@ -1105,7 +1132,7 @@ export effect function forkTraceTransaction(
     }
 
     // Refund unused gas for non-deposit transactions.
-    const totalGasUsed = intrinsic + done.gasUsed
+    const totalGasUsed = transactionGasUsed(rules, dataBytes, intrinsic + done.gasUsed, done.gasRefund)
     if (!isDeposit && gasPrice > 0n) {
       const refunded = tx.gas > totalGasUsed ? (tx.gas - totalGasUsed) * gasPrice : 0n
       if (refunded > 0n) {

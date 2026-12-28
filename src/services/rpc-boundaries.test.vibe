@@ -1,11 +1,14 @@
 import { assert, describe, it } from "@effect/vitest"
 import { TestClock } from "effect/testing"
 import {
+  AbiCodec,
+  AbiCodecZevm,
   engineForkchoiceUpdated,
   engineNewPayload,
   Evm,
   getBlockByNumber,
   getTransactionByHash,
+  type LogObject,
   makeCommonLayer,
   sendTransaction,
   Signer,
@@ -21,6 +24,36 @@ import {
 import { DEFAULT_DEV_ACCOUNTS, ZevmBackendMemory } from "../testing/index.vibe"
 
 describe("JSON-RPC boundary contracts", () => {
+  it.effect("hashes each event signature once however many logs it decodes", effect () => {
+    const hashed: unknown[] = []
+    const topic = (n: number) => `0x${String(n).padStart(64, "0")}` as const
+    const mock = testTransport(effect (_method, params) => {
+      hashed.push(params?.[0])
+      return topic(hashed.length)
+    })
+    provide Layer.provide(AbiCodecZevm, mock) {
+      const codec = try AbiCodec
+      const abi = ["Opened", "Closed"].map((name) => ({ type: "event", name, inputs: [] }))
+      const log: LogObject = {
+        address: DEFAULT_DEV_ACCOUNTS[0],
+        topics: [topic(2)],
+        data: "0x",
+        blockHash: topic(0),
+        blockNumber: "0x0",
+        transactionHash: topic(0),
+        transactionIndex: "0x0",
+        logIndex: "0x0",
+        removed: false,
+      }
+      const names: string[] = []
+      for (let i = 0; i < 3; i++) names.push((try codec.decodeEventLog(abi, log)).eventName)
+      try Effect.try(() => {
+        assert.deepStrictEqual(names, ["Closed", "Closed", "Closed"])
+        assert.deepStrictEqual(hashed, [utf8ToHex("Opened()"), utf8ToHex("Closed()")])
+      })
+    }
+  })
+
   it.effect("rejects a different managed sender before dispatching a sign or send request", effect () => {
     const calls: string[] = []
     const mock = testTransport(effect (method) => {

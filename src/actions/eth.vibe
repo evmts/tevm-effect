@@ -3,15 +3,9 @@
 // decoupled from how the transport is backed (in-process ZEVM, HTTP, fallback, mock).
 
 import { CodecError, ReceiptTimeoutError, TransportError } from "../errors.vibe"
-import {
-  formatBlockSelector,
-  formatStateOverrideSet,
-  formatTransactionRequest,
-  parseQuantityHex,
-  toQuantityHex,
-} from "../hex.vibe"
+import { formatBlockSelector, parseQuantityHex } from "../hex.vibe"
 import { Transport } from "../services/transport.vibe"
-import { validateQuantity } from "./quantity.vibe"
+import { blockParam, overridesParam, quantityParam, transactionParam, validateQuantity } from "./quantity.vibe"
 import type {
   AccessListResult,
   Address,
@@ -53,7 +47,7 @@ export effect function getBalance(
   const transport = try Transport
   const hex = try transport.request<QuantityHex>("eth_getBalance", [
     address,
-    formatBlockSelector(block),
+    try blockParam("eth_getBalance", block),
   ])
   return try parseQuantityHex(hex)
 }
@@ -63,7 +57,7 @@ export effect function getCode(
   block?: BlockSelector,
 ): Hex!TransportError!Transport {
   const transport = try Transport
-  return try transport.request<Hex>("eth_getCode", [address, formatBlockSelector(block)])
+  return try transport.request<Hex>("eth_getCode", [address, try blockParam("eth_getCode", block)])
 }
 
 export effect function getStorageAt(
@@ -75,7 +69,7 @@ export effect function getStorageAt(
   return try transport.request<Bytes32>("eth_getStorageAt", [
     address,
     slot,
-    formatBlockSelector(block),
+    try blockParam("eth_getStorageAt", block),
   ])
 }
 
@@ -86,7 +80,7 @@ export effect function getStorageValues(
   const transport = try Transport
   return try transport.request<Readonly<Record<Address, readonly Bytes32[]>>>(
     "eth_getStorageValues",
-    [storageRequest, formatBlockSelector(block)],
+    [storageRequest, try blockParam("eth_getStorageValues", block)],
   )
 }
 
@@ -97,7 +91,7 @@ export effect function getTransactionCount(
   const transport = try Transport
   const hex = try transport.request<QuantityHex>("eth_getTransactionCount", [
     address,
-    formatBlockSelector(block),
+    try blockParam("eth_getTransactionCount", block),
   ])
   return try parseQuantityHex(hex)
 }
@@ -136,7 +130,10 @@ export effect function getFeeHistory(
   rewardPercentiles?: readonly number[],
 ): FeeHistoryResult!TransportError!Transport {
   const transport = try Transport
-  const params: unknown[] = [toQuantityHex(blockCount), formatBlockSelector(newestBlock)]
+  const params: unknown[] = [
+    try quantityParam("eth_feeHistory", blockCount),
+    try blockParam("eth_feeHistory", newestBlock),
+  ]
   if (rewardPercentiles !== undefined) {
     params.push(rewardPercentiles)
   }
@@ -151,9 +148,9 @@ export effect function ethCall(
   stateOverrides?: StateOverrideSet,
 ): Hex!TransportError!Transport {
   const transport = try Transport
-  const params: unknown[] = [formatTransactionRequest(tx), formatBlockSelector(block)]
+  const params: unknown[] = [try transactionParam("eth_call", tx), try blockParam("eth_call", block)]
   if (stateOverrides !== undefined) {
-    params.push(formatStateOverrideSet(stateOverrides))
+    params.push(try overridesParam("eth_call", stateOverrides))
   }
   return try transport.request<Hex>("eth_call", params)
 }
@@ -164,12 +161,12 @@ export effect function estimateGas(
   stateOverrides?: StateOverrideSet,
 ): bigint!(TransportError | CodecError)!Transport {
   const transport = try Transport
-  const params: unknown[] = [formatTransactionRequest(tx)]
+  const params: unknown[] = [try transactionParam("eth_estimateGas", tx)]
   if (block !== undefined || stateOverrides !== undefined) {
-    params.push(formatBlockSelector(block))
+    params.push(try blockParam("eth_estimateGas", block))
   }
   if (stateOverrides !== undefined) {
-    params.push(formatStateOverrideSet(stateOverrides))
+    params.push(try overridesParam("eth_estimateGas", stateOverrides))
   }
   const hex = try transport.request<QuantityHex>("eth_estimateGas", params)
   return try parseQuantityHex(hex)
@@ -180,9 +177,9 @@ export effect function createAccessList(
   block?: BlockSelector,
 ): AccessListResult!TransportError!Transport {
   const transport = try Transport
-  const params: unknown[] = [formatTransactionRequest(tx)]
+  const params: unknown[] = [try transactionParam("eth_createAccessList", tx)]
   if (block !== undefined) {
-    params.push(formatBlockSelector(block))
+    params.push(try blockParam("eth_createAccessList", block))
   }
   return try transport.request<AccessListResult>("eth_createAccessList", params)
 }
@@ -194,7 +191,7 @@ export effect function simulateV1(
   const transport = try Transport
   const params: unknown[] = [payload]
   if (block !== undefined) {
-    params.push(formatBlockSelector(block))
+    params.push(try blockParam("eth_simulateV1", block))
   }
   return try transport.request<readonly unknown[]>("eth_simulateV1", params)
 }
@@ -203,7 +200,7 @@ export effect function simulateV1(
 
 export effect function sendTransaction(tx: TransactionRequest): Hash32!TransportError!Transport {
   const transport = try Transport
-  return try transport.request<Hash32>("eth_sendTransaction", [formatTransactionRequest(tx)])
+  return try transport.request<Hash32>("eth_sendTransaction", [try transactionParam("eth_sendTransaction", tx)])
 }
 
 export effect function sendRawTransaction(rawTx: Hex): Hash32!TransportError!Transport {
@@ -218,7 +215,7 @@ export effect function signMessage(address: Address, data: Hex): Hex!TransportEr
 
 export effect function signTransaction(tx: TransactionRequest): Hex!TransportError!Transport {
   const transport = try Transport
-  return try transport.request<Hex>("eth_signTransaction", [formatTransactionRequest(tx)])
+  return try transport.request<Hex>("eth_signTransaction", [try transactionParam("eth_signTransaction", tx)])
 }
 
 // Queries
@@ -227,10 +224,9 @@ export effect function getBlockByNumber<TFull extends boolean = false>(
   block: BlockSelector = "latest",
   fullTransactions?: TFull,
 ): (BlockObject<TFull> | null)!TransportError!Transport {
-  try validateQuantity("eth_getBlockByNumber", block)
   const transport = try Transport
   return try transport.request<BlockObject<TFull> | null>("eth_getBlockByNumber", [
-    formatBlockSelector(block),
+    try blockParam("eth_getBlockByNumber", block),
     fullTransactions ?? false,
   ])
 }
@@ -261,7 +257,7 @@ export effect function getBlockTransactionCountByNumber(
 ): (bigint | null)!(TransportError | CodecError)!Transport {
   const transport = try Transport
   const hex = try transport.request<QuantityHex | null>("eth_getBlockTransactionCountByNumber", [
-    formatBlockSelector(block),
+    try blockParam("eth_getBlockTransactionCountByNumber", block),
   ])
   return hex === null ? null : try parseQuantityHex(hex)
 }
@@ -280,7 +276,7 @@ export effect function getTransactionByBlockHashAndIndex(
   const transport = try Transport
   return try transport.request<TransactionObject | null>("eth_getTransactionByBlockHashAndIndex", [
     blockHash,
-    toQuantityHex(index),
+    try quantityParam("eth_getTransactionByBlockHashAndIndex", index),
   ])
 }
 
@@ -291,7 +287,10 @@ export effect function getTransactionByBlockNumberAndIndex(
   const transport = try Transport
   return try transport.request<TransactionObject | null>(
     "eth_getTransactionByBlockNumberAndIndex",
-    [formatBlockSelector(block), toQuantityHex(index)],
+    [
+      try blockParam("eth_getTransactionByBlockNumberAndIndex", block),
+      try quantityParam("eth_getTransactionByBlockNumberAndIndex", index),
+    ],
   )
 }
 
@@ -335,7 +334,7 @@ export effect function getBlockReceipts(
 ): (readonly ReceiptObject[] | null)!TransportError!Transport {
   const transport = try Transport
   return try transport.request<readonly ReceiptObject[] | null>("eth_getBlockReceipts", [
-    formatBlockSelector(block),
+    try blockParam("eth_getBlockReceipts", block),
   ])
 }
 
@@ -353,6 +352,8 @@ export function formatLogFilter(filter: LogFilter): Record<string, unknown> {
 }
 
 export effect function getLogs(filter: LogFilter): (readonly LogObject[])!TransportError!Transport {
+  try validateQuantity("eth_getLogs", filter.fromBlock)
+  try validateQuantity("eth_getLogs", filter.toBlock)
   const transport = try Transport
   return try transport.request<readonly LogObject[]>("eth_getLogs", [formatLogFilter(filter)])
 }

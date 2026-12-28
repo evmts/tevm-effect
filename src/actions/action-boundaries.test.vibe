@@ -3,11 +3,18 @@ import { TestClock } from "effect/testing"
 import {
   AnvilCommon,
   classifyRpcError,
+  debugGetRawBlock,
+  engineGetPayloadBodiesByRange,
+  ethCall,
+  getBalance,
   getBlockByNumber,
+  getLogs,
   sendTransaction,
   SignerImpersonated,
   stringifyJson,
   tevmAddBalance,
+  tevmCall,
+  tevmIncreaseTime,
   tevmRevert,
   tevmSetAccount,
   tevmSetBalance,
@@ -61,6 +68,31 @@ describe("Action boundaries and scoped mutations", () => {
       const afterTag = sendTransaction({ from: whale, to: recipient, value: 1n }) catch (e) => e._tag
       try Effect.try(() => assert.strictEqual(afterTag, "TransportError"))
     }
+  })
+
+  it.effect("reports an account that stays unlocked, without hiding the body's own failure", effect () => {
+    const address = DEFAULT_DEV_ACCOUNTS[0]
+    const failures: Array<string | undefined> = []
+    for (const reply of ["refuse", "drop"]) {
+      const mock = testTransport(effect (method) => {
+        if (method === "zevm_impersonateAccount") return true
+        if (reply === "refuse") return false
+        throw new TransportError({ transport: "mock", method, message: "connection dropped" })
+      })
+      provide mock {
+        const stop = withImpersonation(address, Effect.void) catch (error) => error.method
+        failures.push(stop ?? undefined)
+        const body = withImpersonation(
+          address,
+          Effect.fail(new TransportError({ transport: "mock", method: "eth_call", message: "body failed" })),
+        ) catch (error) => error.method
+        failures.push(body)
+      }
+    }
+    try Effect.try(() => {
+      const stop = "zevm_stopImpersonatingAccount"
+      assert.deepStrictEqual(failures, [stop, "eth_call", stop, "eth_call"])
+    })
   })
 
   it.effect("does not release a refused impersonation and allows a later retry", effect () => {
@@ -175,6 +207,52 @@ describe("Action boundaries and scoped mutations", () => {
         try Effect.try(() => assert.strictEqual(code, -32602))
       }
       try Effect.try(() => assert.deepStrictEqual(sent, []))
+    }
+  })
+
+  it.effect("rejects invalid numbers in reads, transactions, overrides and filters before any request", effect () => {
+    const sent: string[] = []
+    const mock = testTransport(effect (method) => {
+      sent.push(method)
+      return "0x1"
+    })
+    provide mock {
+      const address = DEFAULT_DEV_ACCOUNTS[0]
+      const codes: unknown[] = [
+        sendTransaction({ from: address, to: address, value: -5n }) catch (e) => e.code,
+        ethCall({ to: address, gas: NaN }) catch (e) => e.code,
+        ethCall({ to: address }, 1.5) catch (e) => e.code,
+        ethCall({ to: address }, "latest", { [address]: { balance: -1n } }) catch (e) => e.code,
+        tevmCall({ to: address, value: -1n, addToMempool: true }) catch (e) => e.code,
+        getBalance(address, NaN) catch (e) => "code" in e ? e.code : undefined,
+        getLogs({ fromBlock: -1 }) catch (e) => e.code,
+        debugGetRawBlock(Infinity) catch (e) => e.code,
+        engineGetPayloadBodiesByRange("V1", -1, 1) catch (e) => e.code,
+        tevmIncreaseTime(-1) catch (e) => "code" in e ? e.code : undefined,
+      ]
+      try Effect.try(() => assert.deepStrictEqual(codes, codes.map(() => -32602)))
+      try Effect.try(() => assert.deepStrictEqual(sent, []))
+    }
+  })
+
+  it.effect("still sends zero, safe integers and quantity strings unchanged", effect () => {
+    const sent: unknown[] = []
+    const mock = testTransport(effect (_method, params) => {
+      sent.push(params)
+      return "0x1"
+    })
+    provide mock {
+      const address = DEFAULT_DEV_ACCOUNTS[0]
+      try sendTransaction({ to: address, value: 0n, gas: 21_000, nonce: "0x7" })
+      try getBalance(address, 0)
+      try getBalance(address)
+      try Effect.try(() =>
+        assert.deepStrictEqual(sent, [
+          [{ to: address, value: "0x0", gas: "0x5208", nonce: "0x7" }],
+          [address, "0x0"],
+          [address, "latest"],
+        ])
+      )
     }
   })
 })

@@ -524,7 +524,7 @@ theorem effectiveGasPrice_legacy_none (baseFee : Nat) (maxTip : Option Nat) :
 
 /-! ## 3. Transaction `intrinsicGas` Lower Bounds (`src/replay/op-stack.vibe`) -/
 
-/-- Exact arithmetic model of `intrinsicGas` from `src/replay/op-stack.vibe` (lines 235-258). -/
+/-- Exact arithmetic model of `intrinsicGas` from `src/replay/op-stack.vibe`. -/
 def intrinsicGas
     (input : List UInt8) (isCreate isShanghai : Bool)
     (accessListAddresses accessListSlots authorizationCount : Nat) : Nat :=

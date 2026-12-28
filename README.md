@@ -272,8 +272,9 @@ a nonmatching signature.
   - The built-in `CallEngine` layers reject malformed byte strings and incorrect address or hash widths with `InvalidReplayInput`. The low-level `encodeCallRequest` serializer expects validated inputs.
   - `ReplayRpc` clients should return full transaction objects for `eth_getBlockByNumber(height, true)`. Malformed entries, account replies or storage values fail with `StateForkError`. Header-only requests can return transaction hashes. Numeric replies may use hex quantities, nonnegative bigints or nonnegative safe integers.
   - Both actions fail with `EngineFault` when a requested trace is missing or truncated. A complete trace may have zero steps. Call `forkSimulate` without `trace: true` when you only need the execution result.
-  - `forkSimulate` rejects gas below the intrinsic cost with `InvalidReplayInput`. Both actions check header heights and replay checks `parentHash` when supplied. After number-based state reads, one final `eth_getBlockByNumber` checks that the state block still has its original hash. A mismatch fails with `StateForkError`.
-- **OP Stack & Base Fork Schedules** (`@tevm/effect/replay`) — `BASE_MAINNET_REPLAY`, `BASE_SEPOLIA_REPLAY`, `ETH_MAINNET_REPLAY`, `chainConfigForId`, `replayRulesAt`, `isB20Address`, `isGuardedPrecompile`, `effectiveGasPrice`, `intrinsicGas`, `buildCallFrameTree`, and `decodeErrorStringRevert`.
+  - Reported `gasUsed` matches the receipt: it subtracts storage refunds up to the protocol cap and applies the EIP-7623 calldata floor from Prague on.
+  - `forkSimulate` rejects gas below the intrinsic cost or the calldata floor with `InvalidReplayInput`. Both actions check header heights and replay checks `parentHash` when supplied. After number-based state reads, one final `eth_getBlockByNumber` checks that the state block still has its original hash. A mismatch fails with `StateForkError`.
+- **OP Stack & Base Fork Schedules** (`@tevm/effect/replay`) — `BASE_MAINNET_REPLAY`, `BASE_SEPOLIA_REPLAY`, `ETH_MAINNET_REPLAY`, `chainConfigForId`, `replayRulesAt`, `isB20Address`, `isGuardedPrecompile`, `effectiveGasPrice`, `intrinsicGas`, `calldataFloorGas`, `transactionGasUsed`, `buildCallFrameTree`, and `decodeErrorStringRevert`.
 
 ## Voltaire & `voltaire-effect` v2 Integration (`@tevm/effect/voltaire`)
 

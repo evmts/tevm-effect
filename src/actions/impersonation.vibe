@@ -10,40 +10,60 @@ function makeLeases() {
 
 const leases = new WeakMap<object, ReturnType<typeof makeLeases>>()
 
-export effect function acquireImpersonation(address: Address): void!TransportError!(Transport | Scope.Scope) {
-  const transport = try Transport
-  const key = address.toLowerCase()
+function leasesFor(transport: object) {
   const state = leases.get(transport) ?? makeLeases()
   leases.set(transport, state)
+  return state
+}
 
-  try acquireRelease(
-    state.lock.withPermit(
-      effect {
-        const count = state.counts.get(key) ?? 0
-        if (count === 0) {
-          const started = try transport.request<boolean>("zevm_impersonateAccount", [address])
-          if (!started) {
-            throw new TransportError({
-              transport: "impersonation",
-              method: "zevm_impersonateAccount",
-              message: "Failed to start account impersonation",
-            })
-          }
+/** Start impersonating `address`, or join the lease another scope already holds. */
+export effect function startImpersonation(address: Address): void!TransportError!Transport {
+  const transport = try Transport
+  const key = address.toLowerCase()
+  const state = leasesFor(transport)
+  try state.lock.withPermit(
+    effect {
+      const count = state.counts.get(key) ?? 0
+      if (count === 0) {
+        const started = try transport.request<boolean>("zevm_impersonateAccount", [address])
+        if (!started) {
+          throw new TransportError({
+            transport: "impersonation",
+            method: "zevm_impersonateAccount",
+            message: "Failed to start account impersonation",
+          })
         }
-        state.counts.set(key, count + 1)
-      },
-    ),
-    () =>
-      state.lock.withPermit(
-        effect {
-          const count = state.counts.get(key) ?? 0
-          if (count > 1) {
-            state.counts.set(key, count - 1)
-          } else {
-            state.counts.delete(key)
-            try Effect.ignore(transport.request<boolean>("zevm_stopImpersonatingAccount", [address]))
-          }
-        },
-      ),
+      }
+      state.counts.set(key, count + 1)
+    },
   )
+}
+
+/** Leave the lease. The last holder stops impersonation, and a refusal means the account is still unlocked. */
+export effect function stopImpersonation(address: Address): void!TransportError!Transport {
+  const transport = try Transport
+  const key = address.toLowerCase()
+  const state = leasesFor(transport)
+  try state.lock.withPermit(
+    effect {
+      const count = state.counts.get(key) ?? 0
+      if (count > 1) {
+        state.counts.set(key, count - 1)
+        return
+      }
+      state.counts.delete(key)
+      const stopped = try transport.request<boolean>("zevm_stopImpersonatingAccount", [address])
+      if (!stopped) {
+        throw new TransportError({
+          transport: "impersonation",
+          method: "zevm_stopImpersonatingAccount",
+          message: "Failed to stop account impersonation",
+        })
+      }
+    },
+  )
+}
+
+export effect function acquireImpersonation(address: Address): void!TransportError!(Transport | Scope.Scope) {
+  try acquireRelease(startImpersonation(address), () => Effect.ignore(stopImpersonation(address)))
 }
