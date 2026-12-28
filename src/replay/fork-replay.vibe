@@ -6,6 +6,7 @@ import { buildCallFrameTree, type CallFrame, decodeErrorStringRevert } from "./c
 import { hashHexWithVoltaire } from "./keccak.ts"
 import { chainConfigForId, effectiveGasPrice, intrinsicGas, isGuardedPrecompile, replayRulesAt } from "./op-stack.vibe"
 import { invalidCallHex, invalidTransactionHex } from "./request-hex.ts"
+import { rpcBytes, rpcQuantity, validTransactionList } from "./rpc-validation.ts"
 import {
   type CallAccount,
   type CallBlockHash,
@@ -603,9 +604,12 @@ effect function fetchAccountIntoOverlay(
     rpcCall<unknown>(rpc, meter, "eth_getTransactionCount", [addr, overlay.forkBlockHex], false),
     rpcCall<unknown>(rpc, meter, "eth_getCode", [addr, overlay.forkBlockHex], false),
   ]
-  const balance = parseRpcQuantity(balRaw, 0n)
-  const nonce = parseRpcQuantity(nonceRaw, 0n)
-  const code = typeof codeRaw === "string" && codeRaw.startsWith("0x") ? codeRaw.toLowerCase() : "0x"
+  if (!rpcQuantity(balRaw) || !rpcQuantity(nonceRaw, 8) || !rpcBytes(codeRaw)) {
+    throw new StateForkError({ message: `Malformed account state for ${addr}` })
+  }
+  const balance = parseRpcQuantity(balRaw)
+  const nonce = parseRpcQuantity(nonceRaw)
+  const code = codeRaw.toLowerCase()
   const hashedCode = code === "0x"
     ? EMPTY_CODE_HASH
     : keccak.hashHex(code) catch effect (cause) => {
@@ -640,7 +644,8 @@ effect function fetchSlotIntoOverlay(
     [addr, toSlotHex(key.slot), overlay.forkBlockHex],
     false,
   )
-  overlay.storage.set(mapKey, { address: addr, slot: key.slot, value: parseRpcQuantity(raw, 0n) })
+  if (!rpcQuantity(raw)) throw new StateForkError({ message: `Malformed storage value for ${addr}` })
+  overlay.storage.set(mapKey, { address: addr, slot: key.slot, value: parseRpcQuantity(raw) })
 }
 
 effect function fetchBlockHashIntoOverlay(
@@ -978,6 +983,9 @@ export effect function forkTraceTransaction(
       message: `Parent block ${parentNumber.toString()} not found`,
     })
   }
+  if (!validTransactionList(rawBlock)) {
+    throw new StateForkError({ message: "Malformed full transaction list in replay block" })
+  }
   const block = parseBlockHeader(rawBlock)
   if (block === undefined) {
     throw new BlockNotFound({ block: toHexQuantity(blockNumber), message: `Block ${blockNumber.toString()} not found` })
@@ -997,6 +1005,14 @@ export effect function forkTraceTransaction(
     })
   }
 
+  for (let i = 0; i <= targetIndex; i++) {
+    const tx = block.transactions[i]!
+    const invalid = invalidTransactionHex(tx.from, tx.to, tx.input)
+    if (invalid !== undefined) {
+      const field = invalid === "data" ? "input" : invalid
+      throw new InvalidReplayInput({ field, message: `Invalid transaction hex for ${field}` })
+    }
+  }
   const rules = replayRulesAt(chainConfig, block.timestamp)
   const b20Engine = engineSupportsFeature(engine.info, FEATURE_B20)
   const guardVersion = rules.b20 && !b20Engine ? rules.b20Version : 0
@@ -1009,11 +1025,6 @@ export effect function forkTraceTransaction(
     const tx = block.transactions[i]!
     const isTarget = i === targetIndex
     const isDeposit = tx.type === 0x7e
-    const invalid = invalidTransactionHex(tx.from, tx.to, tx.input)
-    if (invalid !== undefined) {
-      const field = invalid === "data" ? "input" : invalid
-      throw new InvalidReplayInput({ field, message: `Invalid transaction hex for ${field}` })
-    }
     const dataBytes = hexToBytes(tx.input)
 
     // Ensure sender account is loaded and apply pre-execution state transitions.
