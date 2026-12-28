@@ -126,7 +126,7 @@ describe("HttpTransport", () => {
 
       try Effect.try(() => {
         assert.strictEqual(limited.statusCode, 429)
-        assert.ok(limited.message.includes("slow down"))
+        assert.strictEqual(limited.message, "HTTP status error")
         assert.strictEqual(gateway.statusCode, 502)
         assert.strictEqual(html._tag, "TransportError")
         assert.strictEqual(html.code, -32700)
