@@ -5,6 +5,7 @@
 import { buildCallFrameTree, type CallFrame, decodeErrorStringRevert } from "./call-frames.vibe"
 import { hashHexWithVoltaire } from "./keccak.ts"
 import { chainConfigForId, effectiveGasPrice, intrinsicGas, isGuardedPrecompile, replayRulesAt } from "./op-stack.vibe"
+import { invalidCallHex, invalidTransactionHex } from "./request-hex.ts"
 import {
   type CallAccount,
   type CallBlockHash,
@@ -17,6 +18,7 @@ import {
   type CallRequestInput,
   type CallSlot,
   type CallState,
+  type CallTraceData,
   compileCallWasmBytes,
   compileCallWasmUrl,
   decodeCallResponse,
@@ -88,7 +90,7 @@ export error InvalidReplayInput {
   message: string
 }
 
-export type CallEngineError = EngineFault | EngineRejected | MalformedResponse
+export type CallEngineError = EngineFault | EngineRejected | MalformedResponse | InvalidReplayInput
 
 export type ForkReplayError =
   | CallEngineError
@@ -98,7 +100,6 @@ export type ForkReplayError =
   | TransactionNotFound
   | MissingStateLoop
   | UnsupportedPrecompile
-  | InvalidReplayInput
 
 // ── CallEngine Service & WASM Loaders ────────────────────────────────────────
 
@@ -125,6 +126,8 @@ function makeEngineFromRaw(
   return CallEngine.of({
     info,
     effect execute(call: CallRequestInput, state: CallState): CallOutcome!CallEngineError {
+      const field = invalidCallHex(call, state)
+      if (field !== undefined) throw new InvalidReplayInput({ field, message: `Invalid hex for ${field}` })
       const reqBytes = encodeCallRequest(call, state)
       const resBytes = try execRaw(reqBytes)
       const decoded = decodeCallResponse(resBytes)
@@ -523,8 +526,10 @@ function snapshotOverlay(overlay: ForkOverlay): CallState {
 }
 
 function applyDiffToOverlay(overlay: ForkOverlay, outcome: CallDoneOutcome): void {
+  const reset = new Map<string, "deleted" | "created">()
   for (const acc of outcome.stateDiff.accounts) {
     const addr = acc.address.toLowerCase()
+    if (acc.deleted || acc.created) reset.set(addr, acc.deleted ? "deleted" : "created")
     if (acc.deleted) {
       overlay.accounts.set(addr, {
         address: addr,
@@ -544,8 +549,15 @@ function applyDiffToOverlay(overlay: ForkOverlay, outcome: CallDoneOutcome): voi
       })
     }
   }
+  // Discard the previous account's slots before applying writes to a newly created account.
+  if (reset.size > 0) {
+    for (const [key, slot] of overlay.storage) {
+      if (reset.has(slot.address)) overlay.storage.delete(key)
+    }
+  }
   for (const slot of outcome.stateDiff.storage) {
     const addr = slot.address.toLowerCase()
+    if (reset.get(addr) === "deleted") continue
     overlay.storage.set(`${addr}:${slot.slot.toString(16)}`, {
       address: addr,
       slot: slot.slot,
@@ -618,6 +630,7 @@ effect function fetchSlotIntoOverlay(
   const addr = key.address.toLowerCase()
   const mapKey = `${addr}:${key.slot.toString(16)}`
   if (overlay.storage.has(mapKey)) return
+  if (overlay.accounts.get(addr)?.storageComplete === true) return
   const raw = try rpcCall<unknown>(
     rpc,
     meter,
@@ -781,6 +794,13 @@ effect function executeWithLazyHydration(
 
 // ── Public Replay Actions ────────────────────────────────────────────────────
 
+effect function completeTrace(done: CallDoneOutcome): CallTraceData!EngineFault {
+  const trace = done.trace
+  if (trace === undefined) throw new EngineFault({ reason: "Requested execution trace is missing" })
+  if (trace.truncated) throw new EngineFault({ reason: "Requested execution trace is truncated" })
+  return trace
+}
+
 /**
  * Simulate an EVM call (`eth_call`) against a forked block using lazy async `MISSING`-state
  * hydration over `ReplayRpc` and `CallEngine`. Runs natively in Cloudflare Workers.
@@ -788,6 +808,8 @@ effect function executeWithLazyHydration(
 export effect function forkSimulate(
   params: ForkSimulateParams,
 ): ForkSimulateResult!ForkReplayError!(CallEngine | ReplayRpc | ReplayMeter) {
+  const field = invalidTransactionHex(params.from, params.to, params.data)
+  if (field !== undefined) throw new InvalidReplayInput({ field, message: `Invalid hex for ${field}` })
   const engine = try CallEngine
   const rpc = try ReplayRpc
   const meter = try ReplayMeter
@@ -867,7 +889,8 @@ export effect function forkSimulate(
     data: hexToBytes(l.data),
   }))
 
-  const trace = params.trace === true && done.trace !== undefined
+  const requested = params.trace === true ? try completeTrace(done) : undefined
+  const trace = requested !== undefined
     ? buildCallFrameTree(
       {
         from,
@@ -880,7 +903,7 @@ export effect function forkSimulate(
         gasUsed: totalGasUsed,
         output: outputBytes,
         createdAddress: done.createdAddress,
-        steps: done.trace.steps,
+        steps: requested.steps,
       },
       { withLog: true },
     )
@@ -957,6 +980,11 @@ export effect function forkTraceTransaction(
     const tx = block.transactions[i]!
     const isTarget = i === targetIndex
     const isDeposit = tx.type === 0x7e
+    const invalid = invalidTransactionHex(tx.from, tx.to, tx.input)
+    if (invalid !== undefined) {
+      const field = invalid === "data" ? "input" : invalid
+      throw new InvalidReplayInput({ field, message: `Invalid transaction hex for ${field}` })
+    }
     const dataBytes = hexToBytes(tx.input)
 
     // Ensure sender account is loaded and apply pre-execution state transitions.
@@ -1049,6 +1077,7 @@ export effect function forkTraceTransaction(
     }
 
     if (isTarget) {
+      const trace = try completeTrace(done)
       const outputBytes = hexToBytes(done.output)
       const frame = buildCallFrameTree(
         {
@@ -1062,7 +1091,7 @@ export effect function forkTraceTransaction(
           gasUsed: totalGasUsed,
           output: outputBytes,
           createdAddress: done.createdAddress,
-          steps: done.trace?.steps ?? [],
+          steps: trace.steps,
         },
         { withLog: true },
       )

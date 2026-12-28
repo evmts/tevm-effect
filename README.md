@@ -269,6 +269,8 @@ a nonmatching signature.
 
 - **`ZevmBackendWasm({ module | bytes | url })`** (`@tevm/effect/platform/wasm`) — WebAssembly `ZevmBackend` Layer backed by `@evmts/zevm`'s browser/WASI reactor with zero `node:*` imports (accepts a precompiled `WebAssembly.Module` on Cloudflare Workers, raw bytes, or a fetchable URL).
 - **`forkSimulate` & `forkTraceTransaction`** (`@tevm/effect/replay`) — async, Workers-safe fork simulation and `callTracer` transaction replay with lazy RPC state hydration, OP Stack `0x7e` deposit transaction support, and bundled `@tevm/effect/zevm-call.wasm` engine (`wasmCallEngine(WasmSource.Module | WasmSource.Bytes | WasmSource.Url)`).
+  - The built-in `CallEngine` layers reject malformed byte strings and incorrect address or hash widths with `InvalidReplayInput`. The low-level `encodeCallRequest` serializer expects validated inputs.
+  - Both actions fail with `EngineFault` when a requested trace is missing or truncated. A complete trace may have zero steps. Call `forkSimulate` without `trace: true` when you only need the execution result.
 - **OP Stack & Base Fork Schedules** (`@tevm/effect/replay`) — `BASE_MAINNET_REPLAY`, `BASE_SEPOLIA_REPLAY`, `ETH_MAINNET_REPLAY`, `chainConfigForId`, `replayRulesAt`, `isB20Address`, `isGuardedPrecompile`, `effectiveGasPrice`, `intrinsicGas`, `buildCallFrameTree`, and `decodeErrorStringRevert`.
 
 ## Voltaire & `voltaire-effect` v2 Integration (`@tevm/effect/voltaire`)
