@@ -23,7 +23,7 @@ effect function managedTransaction(address: Address, tx: TransactionRequest): Tr
     throw new TransportError({
       transport: "managed-account",
       code: -32602,
-      message: "Transaction sender differs from the selected managed account",
+      message: "Transaction sender differs from the selected account",
     })
   }
   return { ...tx, from: address }
@@ -102,7 +102,7 @@ export function SignerImpersonated(address: Address) {
         },
         effect sendTransaction(tx: TransactionRequest) {
           provide Transport = transport {
-            return try sendTransaction({ ...tx, from: address })
+            return try sendTransaction(try managedTransaction(address, tx))
           }
         },
       }

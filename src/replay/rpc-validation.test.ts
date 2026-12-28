@@ -51,7 +51,7 @@ function fixture(overrides: Record<string, unknown> = {}, transactions: readonly
     request<T>(method: string, params?: ReadonlyArray<unknown>) {
       requests.push(method)
       const number = params?.[0]
-      const block = { number, hash: number === "0x9" ? parentHash : hash, parentHash }
+      const block = { number, hash: number === "0x9" ? parentHash : hash, parentHash, timestamp: "0x6af4955b" }
       const values: Record<string, unknown> = {
         eth_chainId: "0x2105",
         eth_getBlockByNumber: { ...block, transactions: params?.[1] ? transactions : [hash] },

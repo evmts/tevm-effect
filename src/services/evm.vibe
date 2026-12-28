@@ -175,6 +175,8 @@ export const EvmLive = Layer.effect(
         while (true) {
           try sleep(interval)
           const head = try readHead()
+          // A revert shortened the chain. Yield the blocks that replace the removed ones.
+          if (head < lastSeen) lastSeen = head
           for (let n = lastSeen + 1n; n <= head; n = n + 1n) {
             const block = try executeOne<BlockObject<false> | null>("eth_getBlockByNumber", [
               toQuantityHex(n),

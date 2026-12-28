@@ -132,6 +132,7 @@ export function fallbackTransport(transports: readonly Transport.Shape[]) {
         method,
         message: "No fallback transports configured",
       })
+      let defect: Cause.Cause<TransportError> | undefined
       for (const candidate of transports) {
         const outcome = try exit(candidate.request<T>(method, params))
         if (Exit.isSuccess(outcome)) {
@@ -140,8 +141,12 @@ export function fallbackTransport(transports: readonly Transport.Shape[]) {
         const failure = Cause.findErrorOption(outcome.cause)
         if (Option.isSome(failure)) {
           lastError = failure.value
+          defect = undefined
+        } else {
+          defect ??= outcome.cause
         }
       }
+      if (defect !== undefined) return try Effect.failCause(defect)
       throw lastError
     },
     effect rpc(rawJson: string) {
@@ -149,6 +154,7 @@ export function fallbackTransport(transports: readonly Transport.Shape[]) {
         transport: "fallback",
         message: "No fallback transports configured",
       })
+      let defect: Cause.Cause<TransportError> | undefined
       for (const candidate of transports) {
         const outcome = try exit(candidate.rpc(rawJson))
         if (Exit.isSuccess(outcome)) {
@@ -157,8 +163,12 @@ export function fallbackTransport(transports: readonly Transport.Shape[]) {
         const failure = Cause.findErrorOption(outcome.cause)
         if (Option.isSome(failure)) {
           lastError = failure.value
+          defect = undefined
+        } else {
+          defect ??= outcome.cause
         }
       }
+      if (defect !== undefined) return try Effect.failCause(defect)
       throw lastError
     },
   })

@@ -168,7 +168,7 @@ export interface ReceiptStreamOptions {
   readonly maxAttempts?: number
 }
 
-/** Concurrently resolve a stream or iterable of transaction hashes into their mined `ReceiptObject`s. */
+/** Concurrently resolve an iterable of transaction hashes into their mined `ReceiptObject`s. */
 export function receiptStream(
   txHashes: Iterable<Hash32>,
   options: ReceiptStreamOptions = {},

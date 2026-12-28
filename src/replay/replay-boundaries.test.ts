@@ -71,7 +71,7 @@ function fixture(execute: (state: CallState) => CallOutcome, transactions = [tx]
       if (method === "eth_getStorageAt") storageRead?.()
       const responses: Record<string, unknown> = {
         eth_chainId: "0x2105",
-        eth_getBlockByNumber: { hash, number: params?.[0], transactions },
+        eth_getBlockByNumber: { hash, number: params?.[0], timestamp: "0x6af4955b", transactions },
         eth_getCode: "0x",
         eth_getBalance: "0x100000",
       }

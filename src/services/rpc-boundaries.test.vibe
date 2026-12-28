@@ -12,10 +12,15 @@ import {
   makeCommonLayer,
   sendTransaction,
   Signer,
+  SignerImpersonated,
   SignerManagedAccount,
   stringifyJson,
   testTransport,
+  tevmDumpStateDecoded,
   tevmMine,
+  tevmRevert,
+  tevmSetStorageAt,
+  tevmSnapshot,
   TevmCoreLive,
   Transport,
   utf8ToHex,
@@ -165,6 +170,57 @@ describe("JSON-RPC boundary contracts", () => {
       try tevmMine({ blocks: 1 })
       const block = try getBlockByNumber()
       try Effect.try(() => assert.strictEqual(block?.gasLimit, "0xbc614e"))
+    }
+  })
+
+  it.effect("watchBlocks yields the blocks that replace reverted ones", effect () => {
+    const stack = Layer.provideMerge(TevmCoreLive, Layer.merge(makeCommonLayer(), ZevmBackendMemory))
+    provide stack {
+      const evm = try Evm
+      const heights: string[] = []
+      const id = try tevmSnapshot()
+      const watcher = fork Stream.runForEach(evm.watchBlocks("1 millis"), effect (block) => {
+        heights.push(block.number)
+      })
+      try TestClock.adjust(0)
+      try tevmMine({ blocks: 2 })
+      try TestClock.adjust("1 millis")
+      try tevmRevert(id)
+      try TestClock.adjust("1 millis")
+      try tevmMine({ blocks: 1 })
+      try TestClock.adjust("1 millis")
+      try Fiber.interrupt(watcher)
+      try Effect.try(() => assert.deepStrictEqual(heights, ["0x1", "0x2", "0x1"]))
+    }
+  })
+
+  it.effect("refuses storage words and state dumps that a later load would reject", effect () => {
+    const stack = Layer.provideMerge(TevmCoreLive, Layer.merge(makeCommonLayer(), ZevmBackendMemory))
+    provide stack {
+      const word = tevmSetStorageAt(DEFAULT_DEV_ACCOUNTS[0], "0x0", "0x1") catch (err) => err._tag
+      try Effect.try(() => assert.strictEqual(word, "TransportError"))
+    }
+    for (const dump of ["{}", "[]", "{\"accounts\":[]}"]) {
+      provide testTransport(effect () => utf8ToHex(dump)) {
+        const tag = tevmDumpStateDecoded() catch (err) => err._tag
+        try Effect.try(() => assert.strictEqual(tag, "CodecError"))
+      }
+    }
+  })
+
+  it.effect("rejects a sender other than the impersonated account before sending", effect () => {
+    const calls: string[] = []
+    const mock = testTransport(effect (method) => {
+      calls.push(method)
+      return true
+    })
+    provide Layer.provide(SignerImpersonated(DEFAULT_DEV_ACCOUNTS[0]), mock) {
+      const signer = try Signer
+      const tag = signer.sendTransaction({ from: DEFAULT_DEV_ACCOUNTS[1] }) catch (err) => err._tag
+      try Effect.try(() => {
+        assert.strictEqual(tag, "TransportError")
+        assert.strictEqual(calls.includes("eth_sendTransaction"), false)
+      })
     }
   })
 

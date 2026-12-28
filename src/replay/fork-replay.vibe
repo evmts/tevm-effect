@@ -507,6 +507,12 @@ function parseBlockHeader(raw: unknown): RpcBlockHeader | undefined {
   }
 }
 
+/** The timestamp selects the fork, so a bad one would replay under the wrong rules. */
+effect function requireTimestamp(raw: unknown): void!StateForkError {
+  const timestamp = typeof raw === "object" && raw !== null && "timestamp" in raw ? raw.timestamp : undefined
+  if (!rpcQuantity(timestamp, 8)) throw new StateForkError({ message: "Malformed block timestamp" })
+}
+
 interface ForkOverlay {
   readonly forkBlockHex: string
   readonly accounts: Map<string, CallAccount>
@@ -870,6 +876,7 @@ export effect function forkSimulate(
   if (block.number !== params.blockNumber) {
     throw new StateForkError({ message: `Unexpected height for fork block ${blockHex}` })
   }
+  try requireTimestamp(rawBlock)
 
   const rules = replayRulesAt(chainConfig, block.timestamp)
   const b20Engine = engineSupportsFeature(engine.info, FEATURE_B20)
@@ -1020,6 +1027,7 @@ export effect function forkTraceTransaction(
   if (parentBlock.number !== parentNumber || block.number !== blockNumber) {
     throw new StateForkError({ message: "Unexpected height for replay block or parent" })
   }
+  try requireTimestamp(rawBlock)
   if (block.parentHash !== undefined && block.parentHash !== parentBlock.hash) {
     throw new StateForkError({ message: "Replay block and parent do not belong to the same fork" })
   }

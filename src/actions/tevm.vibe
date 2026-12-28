@@ -258,7 +258,12 @@ export effect function tevmLoadState(stateBlob: Hex): boolean!TransportError!Tra
 export effect function tevmDumpStateDecoded(): StateDump!(TransportError | CodecError | JsonRpcParseError)!Transport {
   const hex = try tevmDumpState()
   const jsonText = try hexToUtf8(hex)
-  return (try parseJson(jsonText)) as StateDump
+  const dump = try parseJson(jsonText)
+  const accounts = typeof dump === "object" && dump !== null && "accounts" in dump ? dump.accounts : undefined
+  if (typeof accounts !== "object" || accounts === null || Array.isArray(accounts)) {
+    throw new CodecError({ operation: "tevmDumpStateDecoded", message: "State dump has no accounts object" })
+  }
+  return dump as StateDump
 }
 
 export effect function tevmLoadStateDecoded(dump: StateDump): boolean!(TransportError | CodecError)!Transport {

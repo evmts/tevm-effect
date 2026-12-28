@@ -568,8 +568,12 @@ export const ZevmBackendMemory = Layer.succeed(ZevmBackend, {
         return ok(true)
       }
       if (method === "zevm_setStorageAt" || method === "anvil_setStorageAt" || method === "hardhat_setStorageAt") {
+        const word = params[2]
+        if (typeof word !== "string" || !/^0x[0-9a-fA-F]{64}$/.test(word)) {
+          return fail(-32602, "Expected a 32-byte storage value")
+        }
         const acc = getOrCreateAccount(String(params[0] ?? ""))
-        acc.storage.set(storageKey(String(params[1] ?? "")), String(params[2] ?? ZERO_HASH) as Bytes32)
+        acc.storage.set(storageKey(String(params[1] ?? "")), word as Bytes32)
         return ok(true)
       }
       if (method === "zevm_setChainId" || method === "anvil_setChainId") {
