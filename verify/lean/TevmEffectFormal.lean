@@ -1,3 +1,4 @@
+import TevmEffectFormal.RevertFrame
 import TevmEffectFormal.Scope
 /-
   TevmEffectFormal: Formal specification and machine-checked proofs for @tevm/effect.
@@ -19,6 +20,7 @@ import TevmEffectFormal.Scope
      - Monotonicity in `maxFeePerGas` and `maxPriorityFeePerGas`
      - Legacy fallback exactness (`gasPrice ?? baseFee`)
   3. Transaction `intrinsicGas` lower bounds (`≥ 21_000` call, `≥ 53_000` create).
+  4. Revert frames: bounded word decoding, exact integer range and payload truncation.
 -/
 
 namespace TevmEffectFormal

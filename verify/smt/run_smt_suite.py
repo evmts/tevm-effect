@@ -12,6 +12,7 @@ root = Path(__file__).resolve().parent
 models = {
     "close": ["src/platform/close.ts", "src/platform/wasm.vibe", "src/platform/node.vibe"],
     "fee": ["src/replay/op-stack.vibe"],
+    "frame": ["src/replay/call-frames.vibe"],
     "revert": ["src/testing/memory-backend.vibe"],
     "settlement": ["src/testing/transaction-pool.vibe", "src/testing/memory-backend.vibe"],
 }

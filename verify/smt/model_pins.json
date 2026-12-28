@@ -1,12 +1,14 @@
 {
   "src/platform/close.ts": "b90f3c27250f7de8438fbc647f48f62a1b11c7717d72494b0894addc776b4138",
   "src/platform/node.vibe": "ea6253d47751b652164ace5604b132f534112c4f013f7c30dd0a9fe83fcdd913",
-  "src/platform/wasm.vibe": "48ce36c1195a96ee99f7d6cdd64459ba63750c692a9d69673f78df73f54b5d6d",
+  "src/platform/wasm.vibe": "31ceeed866633d6af85dd6db5187238acafd0ecdbb53e724038cdc22761013e4",
+  "src/replay/call-frames.vibe": "334c7a3419096408ec5b88c9f7199961ee6831803be33041b7fc374492cc3843",
   "src/replay/op-stack.vibe": "491a6941fc2912dce3bc9aa261c742ab1e1705436d493b37cf306989d5cafd23",
-  "src/testing/memory-backend.vibe": "124b7cfc85d4f0ea6fd9db1bfe5366f4b1df38132c467a078bbb4676ec9da079",
-  "src/testing/transaction-pool.vibe": "7c341490c79971690a28255fa1042bbc5e4f7b15e620239aa4f93f0e2a4689cc",
+  "src/testing/memory-backend.vibe": "8f990e76cac9b1891b76c1c41fc54f04f50932b31054d6e91aab9171747d890d",
+  "src/testing/transaction-pool.vibe": "12b4ed04555b5475fcc4e41b97bda6f3950e599cc058d2c23d19129b158740f5",
   "verify/smt/proofs/close.smt2": "b833921ed0d234ceec66df3aae06b0e0318cf68a60f01a66d623d33ed7417c3a",
   "verify/smt/proofs/fee.smt2": "8ff227fbf0f5ce10342a475890ed221b97a5c02386eb3806c015c2b1934e48cf",
+  "verify/smt/proofs/frame.smt2": "654f1894d4d11991256548ecc0f8a0a24ece89f0fa985476cfe01aa8790d4f5c",
   "verify/smt/proofs/revert.smt2": "ed8c822f0e6bbdd460976168cdc16c8986c5e5dd16bc363cf113736830c1a1b6",
   "verify/smt/proofs/settlement.smt2": "2c321c8179e48b1493d26ecce4bd679233f721dc1cb6616bff16728e53e2c524"
 }
