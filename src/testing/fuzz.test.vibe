@@ -3,10 +3,15 @@ import { Schema } from "effect"
 import {
   AnvilCommon,
   getBalance,
+  getChainId,
   getStorageAt,
   getTransactionCount,
+  sendTransaction,
+  tevmAutoImpersonateAccount,
   tevmRevert,
+  tevmSetAutomine,
   tevmSetBalance,
+  tevmSetChainId,
   tevmSetNonce,
   tevmSetStorageAt,
   tevmSnapshot,
@@ -29,7 +34,7 @@ const STATE_MACHINE_FUZZ_RUNS = 100
 const PQ_FUZZ_RUNS = 16
 
 const SmallGasInt = Schema.Int.check(Schema.isBetween({ minimum: 0, maximum: 500_000_000 }))
-const OpCodeInt = Schema.Int.check(Schema.isBetween({ minimum: 0, maximum: 5 }))
+const OpCodeInt = Schema.Int.check(Schema.isBetween({ minimum: 0, maximum: 7 }))
 const ByteInt = Schema.Int.check(Schema.isBetween({ minimum: 0, maximum: 255 }))
 const SmallCount = Schema.Int.check(Schema.isBetween({ minimum: 0, maximum: 16 }))
 
@@ -42,31 +47,29 @@ interface RefState {
   balance: bigint
   nonce: bigint
   slot0: Bytes32
+  chainId: bigint
+  impersonating: boolean
+  pending: bigint
 }
 
 describe("@tevm/effect property & fuzz invariants", () => {
   it.effect.prop(
     "fuzz: ZevmBackendMemory snapshot/revert stack matches reference model across arbitrary action sequences",
     {
-      ops: Schema.Array(
-        Schema.Struct({
-          kind: OpCodeInt,
-          val: SmallGasInt,
-        }),
-      ),
+      ops: Schema.Array(Schema.Struct({ kind: OpCodeInt, val: SmallGasInt })),
     },
     effect ({ ops }) => {
       provide MemoryTevm {
         const addr: Address = "0x000000000000000000000000000000000000f00d"
+        const sender: Address = "0x000000000000000000000000000000000000babe"
         const slot0 = slotFromIndex(0)
-        const zeroSlot = slotFromIndex(0)
-
-        let ref: RefState = { balance: 0n, nonce: 0n, slot0: zeroSlot }
+        try tevmSetAutomine(false)
+        let ref: RefState = { balance: 0n, nonce: 0n, slot0, chainId: 31337n, impersonating: false, pending: 0n }
         const snapStack: { readonly id: QuantityHex; readonly saved: RefState }[] = []
         const consumedIds: QuantityHex[] = []
-
-        const boundedOps = ops.slice(0, 18)
-        for (const op of boundedOps) {
+        // Roll back a changed chain ID, impersonation and pending work even for an empty generated trace.
+        const prefix = [3, 6, 7, 3, 6, 4, 4].map((kind) => ({ kind, val: 1 }))
+        for (const op of [...prefix, ...ops.slice(0, 18)]) {
           const v = safeBigInt(op.val)
           if (op.kind === 0) {
             try tevmSetBalance(addr, v)
@@ -96,20 +99,31 @@ describe("@tevm/effect property & fuzz invariants", () => {
               const tag = tevmRevert(staleId) catch (e) => e._tag
               try Effect.try(() => assert.strictEqual(tag, "SnapshotNotFoundError"))
             }
+          } else if (op.kind === 6) {
+            ref = { ...ref, impersonating: !ref.impersonating }
+            try tevmAutoImpersonateAccount(ref.impersonating)
+          } else if (op.kind === 7) {
+            ref = { ...ref, chainId: v + 1n }
+            try tevmSetChainId(ref.chainId)
           }
+          // A zero-value transfer from an unmanaged account probes impersonation and reserves a nonce.
+          const sent = sendTransaction({ from: sender, to: addr }) catch (e) => e._tag
+          if (ref.impersonating) ref = { ...ref, pending: ref.pending + 1n }
+          const actualBal = try getBalance(addr)
+          const actualNonce = try getTransactionCount(addr)
+          const actualSlot = try getStorageAt(addr, slot0)
+          const chainId = try getChainId()
+          const pending = try getTransactionCount(sender, "pending")
+          try Effect.try(() => {
+            assert.strictEqual(sent !== "TransportError", ref.impersonating)
+            assert.strictEqual(pending, ref.pending)
+            assert.strictEqual(chainId, ref.chainId)
+            assert.strictEqual(actualBal, ref.balance)
+            assert.strictEqual(actualNonce, ref.nonce)
+            assert.strictEqual(actualSlot, ref.slot0)
+          })
         }
 
-        // Verify live memory backend matches reference model bit-for-bit
-        const actualBal = try getBalance(addr)
-        const actualNonce = try getTransactionCount(addr)
-        const actualSlot = try getStorageAt(addr, slot0)
-        try Effect.try(() => {
-          assert.strictEqual(actualBal, ref.balance)
-          assert.strictEqual(actualNonce, ref.nonce)
-          assert.strictEqual(actualSlot, ref.slot0)
-        })
-
-        // Unknown snapshot ID always fails with SnapshotNotFoundError
         const unknownTag = tevmRevert(toQuantityHex(999_999n)) catch (e) => e._tag
         try Effect.try(() => assert.strictEqual(unknownTag, "SnapshotNotFoundError"))
       }
