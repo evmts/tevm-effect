@@ -19,6 +19,8 @@ export const defaultMiningConfig: MiningConfig = {
   mode: "auto",
 }
 
+export const defaultBlockGasLimit = 30_000_000n
+
 /** Validate a ChainSpec inside Effect, failing with InvalidConfigError on bad fields. */
 export effect function validateChainSpec(spec: ChainSpec): ChainSpec!InvalidConfigError {
   if (!Number.isSafeInteger(spec.chainId) || spec.chainId < 0) {
@@ -92,7 +94,7 @@ export function makeCommonLayer(overrides: Partial<ChainSpec> = {}) {
     hardfork: overrides.hardfork ?? "osaka",
     nativeCurrency: overrides.nativeCurrency ?? defaultEthCurrency,
     blockTimeMs: overrides.blockTimeMs ?? 12_000,
-    blockGasLimit: overrides.blockGasLimit ?? 30_000_000n,
+    blockGasLimit: overrides.blockGasLimit ?? defaultBlockGasLimit,
     testnet: overrides.testnet ?? true,
     fork: overrides.fork,
     mining: overrides.mining ?? defaultMiningConfig,

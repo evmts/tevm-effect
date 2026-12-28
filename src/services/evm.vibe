@@ -9,7 +9,7 @@ import { classifyRpcError, JsonRpcParseError, NodeClosedError, type RpcError, Ze
 import { parseJson, parseQuantityHex, stringifyJson, toQuantityHex } from "../hex.vibe"
 import type { BlockObject, NodeInfo, NodeMetadata, RpcCall } from "../types.vibe"
 import { ZevmBackend } from "./backend.vibe"
-import { Common } from "./common.vibe"
+import { Common, defaultBlockGasLimit } from "./common.vibe"
 import { BlockPollInterval } from "./config.vibe"
 import { isResponse, orderedResponses } from "./response.vibe"
 
@@ -150,6 +150,11 @@ export const EvmLive = Layer.effect(
       try executeOne("zevm_setChainId", [toQuantityHex(common.chainId)])
     }
 
+    // Configure overrides after a possible reset, before enabling mining. Leave backend defaults alone.
+    if (common.blockGasLimit !== defaultBlockGasLimit) {
+      try executeOne("zevm_setBlockGasLimit", [toQuantityHex(common.blockGasLimit)])
+    }
+
     if (common.mining.mode === "auto") {
       try executeOne("zevm_setAutomine", [true])
     } else if (common.mining.mode === "manual") {
@@ -159,15 +164,20 @@ export const EvmLive = Layer.effect(
       try executeOne("zevm_setIntervalMining", [toQuantityHex(common.mining.intervalSeconds)])
     }
 
+    effect function readHead(): bigint!EvmError {
+      const value = try executeOne<unknown>("eth_blockNumber")
+      const invalid = () => new JsonRpcParseError({ message: "Invalid eth_blockNumber result" })
+      if (typeof value !== "string") throw invalid()
+      return try Effect.mapError(parseQuantityHex(value), invalid)
+    }
+
     function watchBlocks(pollInterval?: Duration.Input): Stream.Stream<BlockObject<false>, EvmError> {
       effect function* streamBlocks() {
         const interval = pollInterval ?? (try BlockPollInterval)
-        const initialHex = try executeOne<string>("eth_blockNumber")
-        let lastSeen = (parseQuantityHex(initialHex)) catch () => 0n
+        let lastSeen = try readHead()
         while (true) {
           try sleep(interval)
-          const headHex = try executeOne<string>("eth_blockNumber")
-          const head = (parseQuantityHex(headHex)) catch () => lastSeen
+          const head = try readHead()
           for (let n = lastSeen + 1n; n <= head; n = n + 1n) {
             const block = try executeOne<BlockObject<false> | null>("eth_getBlockByNumber", [
               toQuantityHex(n),

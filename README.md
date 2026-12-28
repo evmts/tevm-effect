@@ -308,14 +308,16 @@ export effect function main() {
 
 `ZevmBackendMemory` reserves transaction values and nonces per sender. The `pending`
 transaction count stops at the first gap. Higher nonces wait for the missing transactions.
+A queued transaction can be looked up by hash. Its block fields and receipt remain null until mining.
 Mining rechecks balances and nonces before assigning receipt indexes. The test backend
 reports synthetic gas and deducts only the transferred value.
 
 Historical `eth_getBalance` uses per-address changes. Direct edits affect the current
 head and become historical when the next block is mined. Reverting discards the
-abandoned branch. Unknown heights return an error. Other account fields still use
-current state. To backfill balances on a remote node, use a peer that retains the
-requested historical state.
+abandoned branch. Unknown heights return an error. Nonces, code and storage are
+available at the current head. Requests for those fields at older heights return
+an error. To backfill balances on a remote node, use a peer that retains the requested
+historical state. State imports validate every account before replacing live state.
 
 Snapshots capture pending transactions, accounts, history, mining mode and block settings.
 Reset restores the original chain ID and funded genesis, clears pending work and history,

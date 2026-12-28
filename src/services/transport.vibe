@@ -3,6 +3,7 @@ import { parseJson, stringifyJson } from "../hex.vibe"
 import { type LightClientConfig, type NativeNodeConfig, ZevmBackend } from "./backend.vibe"
 import { Evm } from "./evm.vibe"
 import { makeHttpTransport, type HttpTransportOptions } from "./http-transport.vibe"
+import { dispatchTestRpc, readRequest } from "./request.vibe"
 import { traceTransport } from "./transport-diagnostics.vibe"
 
 export type { HttpTransportOptions } from "./http-transport.vibe"
@@ -183,13 +184,12 @@ export function testTransport(handler: TestTransportHandler) {
           cause: e,
         })
       }
-      const req = parsed as { id?: number | string | null; method: string; params?: readonly unknown[] }
-      const result = try handler(req.method, req.params ?? [])
-      if (req.id === undefined) return null
-      return (stringifyJson({ jsonrpc: "2.0", id: req.id, result })) catch effect (e) => {
+      const reply = try dispatchTestRpc(parsed, handler)
+      if (reply === null) return null
+      return (stringifyJson(reply)) catch effect (e) => {
         throw new TransportError({
           transport: "test",
-          method: req.method,
+          method: readRequest(parsed)?.method,
           message: e.message,
           cause: e,
         })

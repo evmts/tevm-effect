@@ -18,6 +18,17 @@ export service Signer {
   readonly sendTransaction: (tx: TransactionRequest) => Hash32!TransportError
 }
 
+effect function managedTransaction(address: Address, tx: TransactionRequest): TransactionRequest!TransportError {
+  if (tx.from !== undefined && tx.from.toLowerCase() !== address.toLowerCase()) {
+    throw new TransportError({
+      transport: "managed-account",
+      code: -32602,
+      message: "Transaction sender differs from the selected managed account",
+    })
+  }
+  return { ...tx, from: address }
+}
+
 /**
  * Bind `Signer` to one of ZEVM's managed trusted accounts (default index 0).
  * Requires `Transport`.
@@ -47,13 +58,15 @@ export function SignerManagedAccount(accountIndex: number = 0) {
           }
         },
         effect signTransaction(tx: TransactionRequest) {
+          const request = try managedTransaction(address, tx)
           provide Transport = transport {
-            return try signTransaction({ ...tx, from: tx.from ?? address })
+            return try signTransaction(request)
           }
         },
         effect sendTransaction(tx: TransactionRequest) {
+          const request = try managedTransaction(address, tx)
           provide Transport = transport {
-            return try sendTransaction({ ...tx, from: tx.from ?? address })
+            return try sendTransaction(request)
           }
         },
       }

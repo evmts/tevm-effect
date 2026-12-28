@@ -23,6 +23,38 @@ function jsonPost(body: string, contentType: string = "application/json") {
 }
 
 describe("Platform-Agnostic Effect HTTP JSON-RPC Server", () => {
+  it.effect("suppresses failed notifications and retains call IDs in failed batches", effect () => {
+    const failing = testTransport(effect () => {
+      throw new TransportError({ transport: "test", code: -32000, message: "synthetic details" })
+    })
+    const appLayer = HttpRouter.provideRequest(failing)(makeJsonRpcHttpRouter())
+    const notify = "{\"jsonrpc\":\"2.0\",\"method\":\"tick\"}"
+    const first = "{\"jsonrpc\":\"2.0\",\"id\":0,\"method\":\"read\"}"
+    const second = "{\"jsonrpc\":\"2.0\",\"id\":\"next\",\"method\":\"read\"}"
+    try scoped(effect {
+      const app = try HttpRouter.toHttpEffect(appLayer)
+      for (const body of [notify, `[${notify},${notify}]`]) {
+        provide HttpServerRequest.HttpServerRequest = jsonPost(body) {
+          const response = try app
+          try Effect.try(() => assert.strictEqual(response.status, 204))
+        }
+      }
+      const batch = `[${first},${notify},${second}]`
+      provide HttpServerRequest.HttpServerRequest = jsonPost(batch) {
+        const response = try app
+        const text = try HttpServerResponse.toClientResponse(response).text
+        try Effect.try(() => {
+          assert.strictEqual(response.status, 200)
+          const error = { code: -32000, message: "Internal error" }
+          assert.deepStrictEqual(JSON.parse(text), [
+            { jsonrpc: "2.0", id: 0, error },
+            { jsonrpc: "2.0", id: "next", error },
+          ])
+        })
+      }
+    })
+  })
+
   it.effect("keeps numeric failure codes without exposing upstream diagnostics", effect () => {
     const summaries: unknown[] = []
     const hooks = withTransportHooks({

@@ -6,9 +6,10 @@
 
 import { ZevmBindingError } from "../errors.vibe"
 import { parseJson, stringifyJson, toQuantityHex, utf8ToHex, hexToUtf8 } from "../hex.vibe"
-import { admit, pendingNonce, queuedCount, settle } from "./transaction-pool.vibe"
+import { admit, pendingNonce, type PendingTx, queuedCount, settle, transactionObject } from "./transaction-pool.vibe"
 import { balanceHistory } from "./balance-history.vibe"
 import { queryLogs } from "./logs.vibe"
+import { isStateDump } from "./state-dump.vibe"
 import { parseHexToBigInt, safeBigInt } from "./math.ts"
 import {
   type LightClientConfig,
@@ -62,16 +63,6 @@ interface MutableAccount {
   nonce: bigint
   code: Hex
   storage: Map<string, Bytes32>
-}
-
-interface PendingTx {
-  readonly hash: Hash32
-  readonly from: Address
-  readonly to: Address | null
-  readonly value: bigint
-  readonly gas: bigint
-  readonly nonce: bigint
-  readonly input: Hex
 }
 
 interface SnapshotRecord {
@@ -304,18 +295,10 @@ export const ZevmBackendMemory = Layer.succeed(ZevmBackend, {
         if (contractAddress !== null) getOrCreateAccount(contractAddress).code = ptx.input
 
         const txObj: TransactionObject = {
-          type: "0x0",
-          hash: ptx.hash,
-          nonce: toQuantityHex(ptx.nonce),
+          ...transactionObject(ptx),
           blockHash: tempHash,
           blockNumber: toQuantityHex(nextNum),
           transactionIndex: toQuantityHex(idx),
-          from: ptx.from,
-          to: ptx.to,
-          value: toQuantityHex(ptx.value),
-          gas: toQuantityHex(ptx.gas),
-          gasPrice: "0x3b9aca00",
-          input: ptx.input,
         }
         minedTxs.push(txObj)
         txs.set(ptx.hash.toLowerCase(), txObj)
@@ -428,6 +411,12 @@ export const ZevmBackendMemory = Layer.succeed(ZevmBackend, {
         const value = height === blocks.length - 1 ? accounts.get(addr)?.balance ?? 0n : balances.read(addr, height)
         return ok(toQuantityHex(value))
       }
+      // Only balances have historical checkpoints. Never silently substitute current state.
+      if (method === "eth_getCode" || method === "eth_getTransactionCount" || method === "eth_getStorageAt") {
+        const height = resolveBlockIndex(params[method === "eth_getStorageAt" ? 2 : 1])
+        if (height === null) return fail(-32000, "Unknown block")
+        if (height !== blocks.length - 1) return fail(-32000, "Historical account field unavailable")
+      }
       if (method === "eth_getCode") {
         const addr = String(params[0] ?? "").toLowerCase()
         const acc = accounts.get(addr)
@@ -504,7 +493,10 @@ export const ZevmBackendMemory = Layer.succeed(ZevmBackend, {
       }
       if (method === "eth_getTransactionByHash") {
         const hash = String(params[0] ?? "").toLowerCase()
-        return ok(txs.get(hash) ?? null)
+        const mined = txs.get(hash)
+        if (mined !== undefined) return ok(mined)
+        const queued = pending.find((tx) => tx.hash.toLowerCase() === hash)
+        return ok(queued === undefined ? null : transactionObject(queued))
       }
       if (method === "eth_getTransactionReceipt") {
         const hash = String(params[0] ?? "").toLowerCase()
@@ -695,13 +687,10 @@ export const ZevmBackendMemory = Layer.succeed(ZevmBackend, {
         const blob = String(params[0] ?? "0x") as Hex
         const text = (hexToUtf8(blob)) catch () => ""
         const parsed = (parseJson(text)) catch () => null
-        if (parsed === null || typeof parsed !== "object" || !("accounts" in parsed)) {
-          return fail(-32602, "Invalid state blob")
-        }
-        const stateDump = parsed as StateDump
+        if (!isStateDump(parsed)) return fail(-32602, "Invalid state blob")
         for (const addr of accounts.keys()) balances.mark(addr)
         accounts.clear()
-        for (const [addr, wire] of Object.entries(stateDump.accounts)) {
+        for (const [addr, wire] of Object.entries(parsed.accounts)) {
           const storage = new Map<string, Bytes32>()
           for (const [sk, sv] of Object.entries(wire.storage)) {
             storage.set(storageKey(sk), sv)

@@ -1,3 +1,34 @@
+import { toQuantityHex } from "../hex.vibe"
+import type { Address, Hash32, Hex, TransactionObject } from "../types.vibe"
+
+export interface PendingTx {
+  readonly hash: Hash32
+  readonly from: Address
+  readonly to: Address | null
+  readonly value: bigint
+  readonly gas: bigint
+  readonly nonce: bigint
+  readonly input: Hex
+}
+
+/** Block fields stay null until settlement assigns a block and position. */
+export function transactionObject(tx: PendingTx): TransactionObject {
+  return {
+    type: "0x0",
+    hash: tx.hash,
+    nonce: toQuantityHex(tx.nonce),
+    blockHash: null,
+    blockNumber: null,
+    transactionIndex: null,
+    from: tx.from,
+    to: tx.to,
+    value: toQuantityHex(tx.value),
+    gas: toQuantityHex(tx.gas),
+    gasPrice: "0x3b9aca00",
+    input: tx.input,
+  }
+}
+
 // The testing backend charges the value only. Gas is reported by the synthetic receipt.
 interface Transfer {
   readonly from: string
