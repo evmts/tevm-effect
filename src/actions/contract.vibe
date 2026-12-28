@@ -70,7 +70,7 @@ export effect function readContract<T = unknown>(
     blockTag: params.blockTag,
     stateOverride: params.stateOverride,
   })
-  return (try codec.decodeFunctionResult(params.abi, params.functionName, res.rawData)) as T
+  return (try codec.decodeFunctionResult(params.abi, params.functionName, res.rawData, params.args?.length ?? 0)) as T
 }
 
 /** Simulate a state-changing contract call (or submit + mine when addToBlockchain/addToMempool is set). */
@@ -94,7 +94,8 @@ export effect function writeContract<T = unknown>(
     addToBlockchain,
   })
   if (res.rawData !== "0x" && res.rawData.length > 2) {
-    const decoded = (try codec.decodeFunctionResult(params.abi, params.functionName, res.rawData)) as T
+    const decoded =
+      (try codec.decodeFunctionResult(params.abi, params.functionName, res.rawData, params.args?.length ?? 0)) as T
     return { ...res, decoded }
   }
   return res
@@ -130,7 +131,11 @@ export effect function getContractEvents(
   const logs = try getLogs(filter)
   const decoded: DecodedEventLog[] = []
   for (const log of logs) {
-    const maybeDecoded = (codec.decodeEventLog(abi, log)) catch () => null
+    const maybeDecoded = try Effect.catchIf(
+      codec.decodeEventLog(abi, log),
+      (error) => error.unmatchedEvent === true,
+      () => Effect.succeed(null),
+    )
     if (maybeDecoded !== null) {
       decoded.push(maybeDecoded)
     }

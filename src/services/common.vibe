@@ -19,6 +19,8 @@ export const defaultMiningConfig: MiningConfig = {
   mode: "auto",
 }
 
+export const defaultBlockGasLimit = 30_000_000n
+
 /** Validate a ChainSpec inside Effect, failing with InvalidConfigError on bad fields. */
 export effect function validateChainSpec(spec: ChainSpec): ChainSpec!InvalidConfigError {
   if (!Number.isSafeInteger(spec.chainId) || spec.chainId < 0) {
@@ -53,7 +55,10 @@ export effect function validateChainSpec(spec: ChainSpec): ChainSpec!InvalidConf
     }
   }
   if (spec.fork !== undefined) {
-    if (spec.fork.url.length === 0 || (!spec.fork.url.startsWith("http://") && !spec.fork.url.startsWith("https://"))) {
+    // The URL parser can repair an empty authority (such as http:///rpc).
+    // Require a host after the scheme before checking the full URL.
+    const url = spec.fork.url
+    if (!/^https?:\/\/[^/\\?#\s]/i.test(url) || !URL.canParse(url)) {
       throw new InvalidConfigError({
         field: "fork.url",
         value: spec.fork.url,
@@ -89,7 +94,7 @@ export function makeCommonLayer(overrides: Partial<ChainSpec> = {}) {
     hardfork: overrides.hardfork ?? "osaka",
     nativeCurrency: overrides.nativeCurrency ?? defaultEthCurrency,
     blockTimeMs: overrides.blockTimeMs ?? 12_000,
-    blockGasLimit: overrides.blockGasLimit ?? 30_000_000n,
+    blockGasLimit: overrides.blockGasLimit ?? defaultBlockGasLimit,
     testnet: overrides.testnet ?? true,
     fork: overrides.fork,
     mining: overrides.mining ?? defaultMiningConfig,

@@ -98,6 +98,73 @@ Core `@tevm/effect`, `@tevm/effect/platform/wasm`, and `@tevm/effect/replay` con
 | `SubscriptionManager` | Platform-agnostic `eth_subscribe` / `eth_unsubscribe` multiplexer | `SubscriptionManagerLive` (`PubSub` + `Stream` + scoped fibers) |
 | Ambient `Context.Reference` | Effect 4 zero-plumbing config | `RpcTimeout`, `RpcTracing`, `BlockPollInterval`, `DefaultGasLimit` (`withRpcTimeout`, `withRpcTracing`, `withBlockPollInterval`, `withDefaultGasLimit`) |
 
+For overloaded functions, `AbiCodecZevm` and `VoltaireAbiCodecLive` match a bare name
+by argument count. If several entries match, pass a canonical signature such as
+`functionName: "pick(uint256)"`. Direct `decodeFunctionResult` calls need the
+signature or a unique input count as the fourth argument. Contract reads and
+simulations pass that count automatically.
+
+The built-in `AbiCodecZevm` checks static words for `address`, `bytes32`, `bool` and unsigned integers
+from `uint8` through `uint256` in steps of 8 bits. Use actual booleans and unsigned values within
+the declared range. Missing event fields, extra topics or data, invalid padding and unsupported
+types yield a typed `CodecError`. Unnamed event parameters use their zero-based positions.
+Use the Voltaire codec for arrays, tuples and dynamic types.
+
+Typed engine and HTTP requests require a JSON-RPC 2.0 response with the matching
+numeric ID and exactly one result or error. A null result is valid. The engine and
+Voltaire batch adapters return outcomes in request order, even when replies arrive
+out of order. Missing, duplicate or unexpected responses fail the batch. Callers
+remain responsible for method-specific result types. Raw `rpc` passes through
+notification and response payloads without these checks.
+
+Transaction requests accept a caller-signed EIP-7702 `authorizationList`.
+The RPC actions preserve list order and convert numeric fields to hex quantities.
+Support for executing these transactions depends on the selected backend.
+
+`withTransportRateLimit` requires a positive safe integer for `maxRequests` and
+a finite, positive `window`. Invalid settings fail layer construction with
+`InvalidConfigError` before the transport dispatches any requests.
+
+`withTransportCache()` stores up to 512 entries by default. Set `maxEntries: 0` to
+disable caching. Hits preserve insertion order, so a full cache evicts the oldest fill.
+A transaction or receipt needs both a block hash and block number
+before it can be cached. Mutation requests and raw RPC clear the cache even when a reply is lost. Reads already in progress still return to their callers but cannot refill
+the cleared cache. Use an uncached transport to track external reorganizations.
+
+### Transport diagnostics
+
+Use `withTransportHooks({ onComplete })` for payload-free timing. It runs once per completed
+transport call, including the HTTP router's raw `rpc()` path. Use `operation` and `outcome` as
+metric labels and `durationMs` as a measurement.
+
+```ts
+import { Effect, Layer } from "effect"
+import { Transport, testTransport, withTransportHooks } from "@tevm/effect"
+
+const observed = Layer.provide(
+  withTransportHooks({ onComplete: summary => Effect.logInfo("tevm.rpc", summary) }),
+  testTransport(() => Effect.succeed("0x1")),
+)
+const read = Effect.flatMap(Transport, t => t.request("eth_chainId"))
+await Effect.runPromise(Effect.provide(read, observed))
+```
+
+Expect `operation: "request"`, `outcome: "success"` and a duration in milliseconds. A raw
+batch or notification produces one `operation: "rpc"` summary. A returned JSON-RPC error
+envelope counts as transport success on this raw path. A failed Effect counts as
+`"failure"`. The original typed hooks (`onRequest`, `onResponse`, `onError`) still receive
+application data. Keep those payloads out of logs.
+
+`withTransportLogging` uses the fixed span and debug names `tevm.rpc.request` and
+`tevm.rpc.raw`. Migrate dashboards from method-specific spans to these names and the
+`tevm.outcome` span attribute. `HttpTransport` disables the default HTTP client span
+and its trace propagation because URLs and headers can contain credentials.
+
+HTTP failures expose fixed messages and retain the status code when available. The HTTP
+router maps failed transport Effects to `Internal error` with a numeric code (default
+`-32603`). Valid JSON-RPC replies still carry peer-supplied messages and revert data.
+Treat them as sensitive.
+
 ## ZEVM Full-Client (`flat_lsm`) Storage Options
 
 `NativeNodeConfig` (exported from `@tevm/effect`) exposes ZEVM's persistent full-client options, and `ZevmBackendNode` (`@tevm/effect/platform/node`) forwards every set field to `@evmts/zevm`'s `NativeNode` constructor inside an Effect `Scope`:
@@ -114,7 +181,13 @@ Core `@tevm/effect`, `@tevm/effect/platform/wasm`, and `@tevm/effect/replay` con
 | `genesisAllocPath` | `genesis_alloc_path` | `string` | Path to a JSON genesis allocation file |
 | `allowEngineMethods` | `allow_engine_methods` | `boolean` | Enable `engine_*` consensus JSON-RPC methods on the node |
 
-`EvmLive` creates its node with `{ chainId, hardfork }` from `Common`. To open a persistent `flat_lsm` full client, call `ZevmBackend.createNode(config)` inside a `Scope` (or wrap `ZevmBackendNode` in a custom Layer). When none of the full-client fields are specified, `ZevmBackendNode` automatically falls back to `{ chain_id }` on `@evmts/zevm@0.1.0` builds that reject `hardfork`; passing any full-client option forwards the full config directly and requires a `flat_lsm`-capable `@evmts/zevm` build (fails with `ZevmBindingError` otherwise).
+`EvmLive` creates its node with `{ chainId, hardfork }` from `Common`. To open a persistent `flat_lsm` full client, call `ZevmBackend.createNode(config)` inside a `Scope` (or wrap `ZevmBackendNode` in a custom Layer). When none of the full-client fields are specified, `ZevmBackendNode` automatically falls back to `{ chain_id }` only for the `ZEVM_INIT_FAILED` configuration error from `@evmts/zevm@0.1.0`, which rejects the `hardfork` key. Later versions propagate constructor errors without dropping the requested fork. Passing any full-client option forwards the full config directly and requires a `flat_lsm`-capable `@evmts/zevm` build (fails with `ZevmBindingError` otherwise).
+
+`ZevmBackendWasm` forwards the chain ID and hardfork from `EvmLive` to the reactor.
+Direct calls to `createNode` can omit `hardfork` to use the reactor's default.
+The WebAssembly backend rejects any full-client option with `ZevmBindingError`
+before instantiation, including explicit `0` or `false` values. Omit those
+options on WebAssembly or use `ZevmBackendNode`.
 
 ```ts
 import { Effect } from "effect"
@@ -147,19 +220,45 @@ const program = Effect.scoped(
 
 ## Effect Streams
 
-- `blockStream` — historical backfill and live watching (`TestClock`-friendly, backpressure-aware)
+Provide `withBlockPollInterval("25 millis")` when running a stream or starting
+a subscription to set the polling interval. An explicit `pollInterval` takes
+precedence. Without either override, block and log streams poll every 100 ms.
+`Evm.watchBlocks` and new-head and log subscriptions poll every 50 ms.
+
+- `blockStream` — historical backfill and live watching (`TestClock`-friendly, backpressure-aware).
+  If the provider reports a height but returns `null` for its block, both `blockStream` and
+  `Evm.watchBlocks` wait for the next poll and retry that height before delivering later blocks.
+  A permanently unavailable height can stall even a bounded backfill. Use a timeout or interrupt
+  the consuming fiber to stop waiting. RPC failures still propagate.
 - `transactionStream` — flat stream of `TransactionObject` values across blocks
 - `logStream` — chunked historical backfill and live watching
 - `contractEventStream` — decoded event stream via injected `AbiCodec`
 - `receiptStream` — concurrent receipt resolution
-- `accountBalanceStream` — reactive balance watcher deduplicated via `Stream.changesWith`
+- `accountBalanceStream` — reads the balance at each emitted block number and skips consecutive equal balances
 - `stateAccountStream` — stream over all accounts in `zevm_dumpState`
-- `Evm.events` & `SubscriptionManager.notifications` — live `PubSub`-backed streams
+- `Evm.events` provides live diagnostics. Each typed request publishes a response
+  or failure on completion. Dispatch failures appear as internal errors in the
+  stream while callers receive the original error. The buffer holds 256 events.
+  A slow observer loses the oldest entries, so it can miss either end of a pair.
+  Use `blockStream` with an explicit starting block for complete block history.
+- `SubscriptionManager.notifications` delivers live subscription updates.
+  Subscriptions start the first head read before returning the ID. If the provider
+  is slow, callers can still cancel while that first request is in flight.
+  A failed poll ends only the affected subscription. Its ID disappears from `activeIds()`
+  and `unsubscribe` then returns false. Subscribe again to resume watching with a fresh ID.
+
+Both `getContractEvents` and `contractEventStream` skip logs without a matching
+event signature. Hashing failures and invalid matching data fail the query or
+stream. Custom codecs should set `unmatchedEvent: true` on `CodecError` only for
+a nonmatching signature.
 
 ## Scoped Mutations, Contracts & Typed Errors
 
-- **`withSnapshot(effect)`**: Takes a ZEVM snapshot and guarantees `zevm_revert` on normal completion, typed error, or fiber interruption.
-- **`withImpersonation(address, effect)`** & **`SignerImpersonated(address)`**: Automatically stops impersonating on `Scope` exit.
+- **File checkpoints** use a temporary directory under the storage root. `StateStorageFileSystem`
+  renames a complete replacement into place so a failed write preserves the prior checkpoint.
+- **`withSnapshot(effect)`**: Attempts rollback on success, failure or interruption. If rollback fails after success, the caller receives a `TransportError`. If the body failed, its original error takes precedence.
+- **`withImpersonation(address, effect)`** & **`SignerImpersonated(address)`**: Overlapping scopes for one address on the same `Transport` share impersonation until the last scope exits.
+- **Numeric quantities** in account mutations and `getBlockByNumber` must be non-negative bigints or safe integers. Invalid numbers fail locally with `TransportError` code `-32602`.
 - **Bound Contracts**: `bindContract({ address, abi })` returns `{ read, write, events }` as Effects over `Transport | AbiCodec`.
 - **Typed Error Hierarchy**: Every expected failure maps to a tagged error in `TevmError` (`ZevmBindingError`, `NodeClosedError`, `InvalidConfigError`, `TransportError`, `StorageError`, `CodecError`, `SnapshotNotFoundError`, `TransactionNotFoundError`, `BlockNotFoundError`, `ReceiptTimeoutError`, and `RpcError` variants such as `ExecutionRevertedError`, `ModeUnsupportedError`, `LightNotReadyError`, `ProofVerificationError`, `MalformedUpstreamProofError`, and `GasCapExceededError`).
 - **Revert Decoding**: `decodeRevertReason` + `formatRevertReason` (`ErrorString`, `Panic`, ABI `Custom`, `Raw`) powered by `@tevm/voltaire`.
@@ -170,7 +269,12 @@ const program = Effect.scoped(
 
 - **`ZevmBackendWasm({ module | bytes | url })`** (`@tevm/effect/platform/wasm`) — WebAssembly `ZevmBackend` Layer backed by `@evmts/zevm`'s browser/WASI reactor with zero `node:*` imports (accepts a precompiled `WebAssembly.Module` on Cloudflare Workers, raw bytes, or a fetchable URL).
 - **`forkSimulate` & `forkTraceTransaction`** (`@tevm/effect/replay`) — async, Workers-safe fork simulation and `callTracer` transaction replay with lazy RPC state hydration, OP Stack `0x7e` deposit transaction support, and bundled `@tevm/effect/zevm-call.wasm` engine (`wasmCallEngine(WasmSource.Module | WasmSource.Bytes | WasmSource.Url)`).
-- **OP Stack & Base Fork Schedules** (`@tevm/effect/replay`) — `BASE_MAINNET_REPLAY`, `BASE_SEPOLIA_REPLAY`, `ETH_MAINNET_REPLAY`, `chainConfigForId`, `replayRulesAt`, `isB20Address`, `isGuardedPrecompile`, `effectiveGasPrice`, `intrinsicGas`, `buildCallFrameTree`, and `decodeErrorStringRevert`.
+  - The built-in `CallEngine` layers reject malformed byte strings and incorrect address or hash widths with `InvalidReplayInput`. The low-level `encodeCallRequest` serializer expects validated inputs.
+  - `ReplayRpc` clients should return full transaction objects for `eth_getBlockByNumber(height, true)`. Malformed entries, account replies or storage values fail with `StateForkError`. Header-only requests can return transaction hashes. Numeric replies may use hex quantities, nonnegative bigints or nonnegative safe integers.
+  - Both actions fail with `EngineFault` when a requested trace is missing or truncated. A complete trace may have zero steps. Call `forkSimulate` without `trace: true` when you only need the execution result.
+  - Reported `gasUsed` matches the receipt: it subtracts storage refunds up to the protocol cap and applies the EIP-7623 calldata floor from Prague on.
+  - `forkSimulate` rejects gas below the intrinsic cost or the calldata floor with `InvalidReplayInput`. Both actions check header heights and replay checks `parentHash` when supplied. After number-based state reads, one final `eth_getBlockByNumber` checks that the state block still has its original hash. A mismatch fails with `StateForkError`.
+- **OP Stack & Base Fork Schedules** (`@tevm/effect/replay`) — `BASE_MAINNET_REPLAY`, `BASE_SEPOLIA_REPLAY`, `ETH_MAINNET_REPLAY`, `chainConfigForId`, `replayRulesAt`, `isB20Address`, `isGuardedPrecompile`, `effectiveGasPrice`, `intrinsicGas`, `calldataFloorGas`, `transactionGasUsed`, `buildCallFrameTree`, and `decodeErrorStringRevert`.
 
 ## Voltaire & `voltaire-effect` v2 Integration (`@tevm/effect/voltaire`)
 
@@ -226,6 +330,26 @@ export effect function main() {
 }
 ```
 
+### In-memory testing backend
+
+`ZevmBackendMemory` reserves transaction values and nonces per sender. The `pending`
+transaction count stops at the first gap. Higher nonces wait for the missing transactions.
+A queued transaction can be looked up by hash. Its block fields and receipt remain null until mining.
+Mining rechecks balances and nonces before assigning receipt indexes. The test backend
+reports synthetic gas and deducts only the transferred value.
+
+Historical `eth_getBalance` uses per-address changes. Direct edits affect the current
+head and become historical when the next block is mined. Reverting discards the
+abandoned branch. Unknown heights return an error. Nonces, code and storage are
+available at the current head. Requests for those fields at older heights return
+an error. To backfill balances on a remote node, use a peer that retains the requested
+historical state. State imports validate every account before replacing live state.
+
+Snapshots capture pending transactions, accounts, history, mining mode and block settings.
+Reset restores the original chain ID and funded genesis, clears pending work and history,
+and invalidates snapshot IDs. Fork metadata follows the reset arguments. Log queries
+support inclusive ranges or a block hash, address lists and positional topic alternatives.
+
 ## Development
 
 ```bash
@@ -237,6 +361,7 @@ pnpm run format:check
 pnpm test
 pnpm run test:fuzz
 pnpm run formal
+node --test scripts/memory.test.mjs
 node scripts/check-package-exports.mjs
 ```
 
@@ -269,9 +394,25 @@ pnpm run build && pnpm run bench
 pnpm run bench -- --smoke
 ```
 
+The transport benchmarks cover repeated cache hits, a cold fill of 512 keys,
+4,096 reads cycling over 513 keys in a 512-entry cache, and 4,096 permitted
+requests in one rate-limit window. Each fill, churn, or burst sample starts
+with a fresh layer and checks every result and the upstream call count.
+Reported microseconds per request include the layer setup amortized over
+the batch. The burst measures admission without sleeping.
+
 ### Contributor CI & Native Interop
 
-The hermetic `pnpm test` suite exercises the native Zig `@evmts/zevm` binary automatically via its devDependency (`ZEVM_MODULE_PATH` or a sibling `../zevm` checkout overrides it). When a sibling `../voltaire/packages/voltaire-effect` checkout (or `VOLTAIRE_EFFECT_PATH`) is present, `pnpm test` also runs live `voltaire-effect` v2 cross-repo interop tests.
+The default tests use the installed `@tevm/voltaire` and native `@evmts/zevm`
+packages. Set `ZEVM_MODULE_PATH` to run against a local native module instead.
+The adapter test encodes a contract call, sends it through the
+EIP-1193 provider and decodes the returned value. No sibling checkout is required.
+
+The separate live `voltaire-effect` v2 test uses a historical package that is
+absent from current `evmts/voltaire` main. To run it, set `VOLTAIRE_EFFECT_PATH`
+to the built `dist/index.js` from the revision listed below. The test also checks
+`../voltaire/packages/voltaire-effect/dist/index.js` for that build. Without either
+file, `pnpm test` skips the live cross-repository case.
 
 For repository maintenance and cached incremental CI (not required at runtime by consumers), this repo uses **[Smithers](https://smithers.sh)** (`PACKAGE.ts` + `.smithers/WORKSPACE.ts`):
 
@@ -303,3 +444,14 @@ scope and 774.42 µs with a fresh scope. These measurements are observations,
 not performance thresholds. Live interop used the historical
 `packages/voltaire-effect` from `evmts/voltaire` at
 `9c53e4616ca6ed8a1c9bbee8ec1ce69a2a18e509` via `VOLTAIRE_EFFECT_PATH`.
+
+## Checking the documented behavior
+
+The skill tests run the packaged examples against the build, compare their output with the expected lines
+and resolve the documented exports. The memory tests send serialized JSON-RPC requests and check that
+two deployments with automining off reserve distinct nonces and addresses.
+
+After building, run `node --test scripts/skill.test.mjs scripts/memory.test.mjs` from the repository root.
+
+See [skill.test.mjs](scripts/skill.test.mjs) and [memory.test.mjs](scripts/memory.test.mjs).
+Update this page in the same change as a [linked test](.smithers/doc-tests.json).

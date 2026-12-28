@@ -1,6 +1,14 @@
 import { performance } from "node:perf_hooks"
+import { balanceHistory } from "../dist/testing/balance-history.js"
+import { admit, pendingNonce, queuedCount, settle } from "../dist/testing/transaction-pool.js"
 import { Effect, Layer } from "effect"
 import {
+  AbiCodec,
+  AbiCodecZevm,
+  testTransport,
+  Transport,
+  withTransportCache,
+  withTransportRateLimit,
   AnvilCommon,
   ethCall,
   getBalance,
@@ -79,17 +87,19 @@ async function measureAsync(
   unit: "ns/op" | "us/op",
   warmupSamples: number,
   samples: number,
-  opsPerSample: number,
+  batchesPerSample: number,
   fn: () => Promise<void>,
+  batchSize = 1,
 ): Promise<BenchResult> {
+  const opsPerSample = batchesPerSample * batchSize
   for (let w = 0; w < warmupSamples; w++) {
-    for (let i = 0; i < opsPerSample; i++) await fn()
+    for (let i = 0; i < batchesPerSample; i++) await fn()
   }
   const perOpUs: number[] = []
   let totalMs = 0
   for (let s = 0; s < samples; s++) {
     const start = performance.now()
-    for (let i = 0; i < opsPerSample; i++) await fn()
+    for (let i = 0; i < batchesPerSample; i++) await fn()
     const elapsedMs = performance.now() - start
     totalMs += elapsedMs
     perOpUs.push((elapsedMs * 1_000) / opsPerSample)
@@ -113,8 +123,79 @@ async function measureAsync(
 
 const MemoryTevm = Layer.provideMerge(TevmCoreLive, Layer.merge(AnvilCommon, ZevmBackendMemory))
 
-async function main() {
+function memoryWorkloads(): BenchResult[] {
+  const sender = DEFAULT_DEV_ACCOUNTS[0]
+  const receiver = DEFAULT_DEV_ACCOUNTS[1]
+  const pending = Array.from({ length: 64 }, (_, i) => ({ from: sender, nonce: BigInt(i), value: 1n }))
+  const reversed = [...pending].reverse()
+  const gap = pending.filter(tx => tx.nonce !== 31n)
+  const accounts = new Map([[sender.toLowerCase(), { balance: 0n }]])
+  const history = balanceHistory(accounts)
+  for (let i = 0; i < 1024; i++) {
+    accounts.set(sender.toLowerCase(), { balance: BigInt(i) })
+    history.mark(sender)
+    history.seal(i * 3)
+  }
+  let cursor = 0
+  const measure = (name: string, check: () => boolean) =>
+    measureSync(name, "us/op", smoke ? 2 : 5, smoke ? 6 : 20, smoke ? 20 : 200, () => {
+      if (!check()) throw new Error(name + " returned an incorrect result")
+    })
+  return [
+    measure("pool: first free nonce", () => pendingNonce(pending, sender, 0n) === 64n),
+    measure("pool: queue depth after gap", () => queuedCount(gap, () => 0n) === 32),
+    measure("pool: exact balance admission", () => {
+      const result = admit(pending, sender, { balance: 65n, nonce: 0n }, 1n, undefined)
+      return result.ok && result.nonce === 64n
+    }),
+    measure("pool: reverse-order settlement", () => {
+      const a = { nonce: 0n, balance: 64n }
+      const b = { nonce: 0n, balance: 0n }
+      const result = settle(reversed, key => key === sender ? a : b, () => receiver)
+      return result.included.length === 64 && a.balance === 0n && b.balance === 64n
+    }),
+    measure("history: sparse checkpoint lookup", () => {
+      cursor = (cursor + 73) % 1024
+      return history.read(sender.toLowerCase(), cursor * 3 + 1) === BigInt(cursor)
+    }),
+  ]
+}
+
+async function transportWorkloads(): Promise<BenchResult[]> {
+  const capacity = 512
+  const keys = Array.from({ length: capacity + 1 }, (_, i) => "0x" + i.toString(16).padStart(64, "0"))
   const results: BenchResult[] = []
+  for (const [name, count, decorator] of [
+    ["cache: cold fill", capacity, withTransportCache({ maxEntries: capacity })],
+    ["cache: fill and FIFO churn", 4096, withTransportCache({ maxEntries: capacity })],
+    ["rate limit: admitted burst", 4096, withTransportRateLimit({ maxRequests: 4096, window: "1 minute" })],
+  ] as const) {
+    let upstream = 0
+    const layer = Layer.provide(decorator, testTransport((_, params) => Effect.sync(() => {
+      upstream++
+      return params[0]
+    })))
+    // Each batch gets fresh state. Cycling one key past capacity must miss on every call.
+    const batch = Effect.gen(function* () {
+      const transport = yield* Transport
+      for (let i = 0; i < count; i++) {
+        const key = keys[i % keys.length]!
+        const value = yield* transport.request("eth_getBlockByHash", [key, false])
+        if (value !== key) throw new Error(name + " returned the wrong key")
+      }
+    }).pipe(Effect.provide(layer))
+    const run = async () => {
+      upstream = 0
+      await Effect.runPromise(batch)
+      if (upstream !== count) throw new Error(name + " expected " + count + " upstream calls, got " + upstream)
+    }
+    results.push(await measureAsync(name, "us/op", smoke ? 1 : 3, smoke ? 3 : 20, 1, run, count))
+  }
+  return results
+}
+
+async function main() {
+  const results: BenchResult[] = memoryWorkloads()
   const devAddr = DEFAULT_DEV_ACCOUNTS[0]
 
   // 1. Memory backend calls (eth_chainId + eth_getBalance + eth_call)
@@ -267,6 +348,48 @@ async function main() {
         ),
       )
     }).pipe(Effect.provide(PostQuantumCryptoLive)),
+  )
+
+  // Keep one cache through warmup and measurement, including the first miss.
+  let upstream = 0
+  const cached = Layer.provide(withTransportCache(), testTransport(() => Effect.sync(() => {
+    upstream++
+    return { blockNumber: "0x1", blockHash: "0xab" }
+  })))
+  await Effect.runPromise(
+    Effect.gen(function* () {
+      const transport = yield* Transport
+      const read = () => transport.request("eth_getTransactionByHash", ["0x01"])
+      results.push(
+        yield* Effect.promise(() =>
+          measureAsync("confirmed transaction cache", "us/op", 3, smoke ? 10 : 40, smoke ? 50 : 500, async () => {
+            await Effect.runPromise(read())
+          }),
+        ),
+      )
+    }).pipe(Effect.provide(cached)),
+  )
+  if (upstream !== 1) throw new Error("Expected one cache miss")
+  results.push(...await transportWorkloads())
+
+  // Decode through the built-in service. Acquire the layer outside the timed loop.
+  const abi = [{ type: "function", name: "f", outputs: [{ type: "uint8" }, { type: "bool" }] }]
+  const data = `0x${"ff".padStart(64, "0")}${"1".padStart(64, "0")}` as const
+  const codecLayer = Layer.provide(AbiCodecZevm, testTransport(() => Effect.die("unexpected RPC")))
+  await Effect.runPromise(
+    Effect.gen(function* () {
+      const codec = yield* AbiCodec
+      results.push(
+        yield* Effect.promise(() =>
+          measureAsync("static ABI (uint8, bool)", "us/op", 3, smoke ? 10 : 40, smoke ? 50 : 500, async () => {
+            const values = await Effect.runPromise(codec.decodeFunctionResult(abi, "f", data))
+            if (!Array.isArray(values) || values[0] !== 255n || values[1] !== true) {
+              throw new Error("static ABI mismatch")
+            }
+          }),
+        ),
+      )
+    }).pipe(Effect.provide(codecLayer)),
   )
 
   if (jsonOut) {

@@ -1,0 +1,27 @@
+import type { StateDump } from "../types.vibe"
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null && !Array.isArray(value)
+}
+
+function isQuantity(value: unknown): boolean {
+  return typeof value === "string" && /^0x[0-9a-fA-F]+$/.test(value)
+}
+
+/** Validate every account before replacing any live state. Legacy dumps may use unpadded slot keys. */
+export function isStateDump(value: unknown): value is StateDump {
+  if (!isRecord(value) || value["version"] !== 1 || !isRecord(value["accounts"])) return false
+  for (const [address, account] of Object.entries(value["accounts"])) {
+    if (!/^0x[0-9a-fA-F]{40}$/.test(address) || !isRecord(account)) return false
+    if (!isQuantity(account["balance"]) || !isQuantity(account["nonce"])) return false
+    const code = account["code"]
+    if (typeof code !== "string" || !/^0x(?:[0-9a-fA-F]{2})*$/.test(code)) return false
+    const storage = account["storage"]
+    if (!isRecord(storage)) return false
+    for (const [slot, word] of Object.entries(storage)) {
+      if (!/^0x[0-9a-fA-F]{1,64}$/.test(slot)) return false
+      if (typeof word !== "string" || !/^0x[0-9a-fA-F]{64}$/.test(word)) return false
+    }
+  }
+  return true
+}

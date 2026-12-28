@@ -195,6 +195,22 @@ describe("Transport DI & Layer Decorators", () => {
     }
   })
 
+  it.effect("reports a defect from the last fallback instead of claiming none was configured", effect () => {
+    const broken: Transport.Shape = {
+      effect request() {
+        return try Effect.die("socket closed")
+      },
+      effect rpc() {
+        return try Effect.die("socket closed")
+      },
+    }
+    provide fallbackTransport([broken]) {
+      const outcome = try exit(getChainId())
+      const defect = Exit.isFailure(outcome) ? Cause.squash(outcome.cause) : undefined
+      try Effect.try(() => assert.strictEqual(defect, "socket closed"))
+    }
+  })
+
   it.effect("times out slow transports deterministically with TestClock", effect () => {
     const slow = testTransport(effect () => {
       try sleep("5 seconds")

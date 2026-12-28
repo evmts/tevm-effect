@@ -5,7 +5,7 @@
 //   - SignerCustom: plug in any hardware wallet, KMS, or voltaire-effect local signer
 
 import { getAccounts, sendTransaction, signMessage, signTransaction } from "../actions/eth.vibe"
-import { tevmImpersonateAccount, tevmStopImpersonatingAccount } from "../actions/tevm.vibe"
+import { acquireImpersonation } from "../actions/impersonation.vibe"
 import { InvalidConfigError, TransportError } from "../errors.vibe"
 import type { Address, Hash32, Hex, TransactionRequest } from "../types.vibe"
 import { Transport } from "./transport.vibe"
@@ -16,6 +16,17 @@ export service Signer {
   readonly signMessage: (data: Hex) => Hex!TransportError
   readonly signTransaction: (tx: TransactionRequest) => Hex!TransportError
   readonly sendTransaction: (tx: TransactionRequest) => Hash32!TransportError
+}
+
+effect function managedTransaction(address: Address, tx: TransactionRequest): TransactionRequest!TransportError {
+  if (tx.from !== undefined && tx.from.toLowerCase() !== address.toLowerCase()) {
+    throw new TransportError({
+      transport: "managed-account",
+      code: -32602,
+      message: "Transaction sender differs from the selected account",
+    })
+  }
+  return { ...tx, from: address }
 }
 
 /**
@@ -47,13 +58,15 @@ export function SignerManagedAccount(accountIndex: number = 0) {
           }
         },
         effect signTransaction(tx: TransactionRequest) {
+          const request = try managedTransaction(address, tx)
           provide Transport = transport {
-            return try signTransaction({ ...tx, from: tx.from ?? address })
+            return try signTransaction(request)
           }
         },
         effect sendTransaction(tx: TransactionRequest) {
+          const request = try managedTransaction(address, tx)
           provide Transport = transport {
-            return try sendTransaction({ ...tx, from: tx.from ?? address })
+            return try sendTransaction(request)
           }
         },
       }
@@ -63,18 +76,14 @@ export function SignerManagedAccount(accountIndex: number = 0) {
 
 /**
  * Effect-scoped impersonating `Signer` Layer!
- * Automatically calls `zevm_impersonateAccount(address)` when acquired and guarantees
- * `zevm_stopImpersonatingAccount(address)` when the enclosing Layer/Scope finalizes.
+ * Shares the scoped impersonation with other users of the same transport and address.
  */
 export function SignerImpersonated(address: Address) {
   return Layer.effect(
     Signer,
     effect {
       const transport = try Transport
-      try acquireRelease(
-        Effect.provideService(tevmImpersonateAccount(address), Transport, transport),
-        () => Effect.ignore(Effect.provideService(tevmStopImpersonatingAccount(address), Transport, transport)),
-      )
+      try acquireImpersonation(address)
       return {
         address,
         effect signMessage(_data: Hex) {
@@ -93,7 +102,7 @@ export function SignerImpersonated(address: Address) {
         },
         effect sendTransaction(tx: TransactionRequest) {
           provide Transport = transport {
-            return try sendTransaction({ ...tx, from: address })
+            return try sendTransaction(try managedTransaction(address, tx))
           }
         },
       }

@@ -1,3 +1,4 @@
+import TevmEffectFormal.RevertFrame
 import TevmEffectFormal.Scope
 /-
   TevmEffectFormal: Formal specification and machine-checked proofs for @tevm/effect.
@@ -9,7 +10,8 @@ import TevmEffectFormal.Scope
      - Preservation of strictly older snapshots (`sid' < sid`) for nested reverts
      - Strict monotonicity of assigned snapshot IDs
      - Unknown snapshot revert is a pure no-op returning `false`
-     - `withSnapshot` restores pre-scope state across all exit outcomes
+     - A successful rollback restores pre-scope state across all body outcomes
+     - Nested releases preserve the first failure or interruption
   2. EIP-1559 `effectiveGasPrice` bounds (exact model of `src/replay/op-stack.vibe`):
      - `effectiveGasPrice ≤ maxFeePerGas` (under EIP-1559 validity `baseFee ≤ maxFeePerGas`)
      - `baseFee ≤ effectiveGasPrice`
@@ -18,6 +20,7 @@ import TevmEffectFormal.Scope
      - Monotonicity in `maxFeePerGas` and `maxPriorityFeePerGas`
      - Legacy fallback exactness (`gasPrice ?? baseFee`)
   3. Transaction `intrinsicGas` lower bounds (`≥ 21_000` call, `≥ 53_000` create).
+  4. Revert frames: bounded word decoding, exact integer range and payload truncation.
 -/
 
 namespace TevmEffectFormal
@@ -76,7 +79,7 @@ def takeSnapshot {State : Type} (m : SnapshotMachine State) :
   (sid, { m with nextSnapshotId := sid + 1, snapshots := entry :: m.snapshots })
 
 /-- `zevm_revert` / `evm_revert`: restore saved state if `sid` exists and invalidate all
-    snapshots with `id ≥ sid` (matching lines 593-618 of `memory-backend.vibe`). -/
+    snapshots with `id ≥ sid`. -/
 def revertSnapshot {State : Type} (m : SnapshotMachine State) (sid : Nat) :
     Bool × SnapshotMachine State :=
   match lookupSnapshot m.snapshots sid with
@@ -84,6 +87,96 @@ def revertSnapshot {State : Type} (m : SnapshotMachine State) (sid : Nat) :
   | some snap =>
     let remaining := m.snapshots.filter (fun e => decide (e.id < sid))
     (true, { m with current := snap.state, snapshots := remaining })
+
+/-- A reset restores the genesis image and forgets all snapshots. The counter
+    survives, so an ID issued before reset cannot refer to the next snapshot. -/
+def resetMemory {State : Type} (m : SnapshotMachine State) (genesis : State) :
+    SnapshotMachine State :=
+  { current := genesis, nextSnapshotId := m.nextSnapshotId, snapshots := [] }
+
+theorem reset_erases_history {State : Type} (m : SnapshotMachine State)
+    (genesis : State) (id : Nat) :
+    revertSnapshot (resetMemory m genesis) id = (false, resetMemory m genesis) := rfl
+
+theorem reset_no_reuse {State : Type} (m : SnapshotMachine State)
+    (genesis : State) (hwf : WellFormed m) (entry : SnapshotEntry State)
+    (h : entry ∈ m.snapshots) :
+    entry.id < (takeSnapshot (resetMemory m genesis)).1 :=
+  hwf.1 entry h
+
+/-- Value-only transfer between distinct accounts in the testing pool.
+    A stale nonce or an unfunded transfer has no effect on either balance. -/
+def settleValue (sender receiver value nonce expected : Nat) : Nat × Nat :=
+  if nonce = expected ∧ value ≤ sender then (sender - value, receiver + value)
+  else (sender, receiver)
+
+theorem settle_conserves_value (sender receiver value nonce expected : Nat) :
+    let after := settleValue sender receiver value nonce expected
+    after.1 + after.2 = sender + receiver := by
+  dsimp [settleValue]
+  split <;> simp <;> omega
+
+theorem unfunded_settlement_noop (sender receiver value nonce expected : Nat)
+    (h : sender < value) :
+    settleValue sender receiver value nonce expected = (sender, receiver) := by
+  simp [settleValue, Nat.not_le.mpr h]
+
+theorem wrong_nonce_settlement_noop (sender receiver value nonce expected : Nat)
+    (h : nonce ≠ expected) :
+    settleValue sender receiver value nonce expected = (sender, receiver) := by
+  simp [settleValue, h]
+
+theorem full_balance_settlement (sender receiver nonce : Nat) :
+    settleValue sender receiver sender nonce nonce = (0, receiver + sender) := by
+  simp [settleValue]
+
+/-- A positive increase witnesses a funded transfer with the expected nonce. -/
+theorem settlement_credit_iff (sender receiver value nonce expected : Nat) :
+    receiver < (settleValue sender receiver value nonce expected).2 ↔
+      nonce = expected ∧ value ≤ sender ∧ 0 < value := by
+  by_cases h : nonce = expected ∧ value ≤ sender
+  · rw [settleValue, ite_eq_left h]
+    change receiver < receiver + value ↔ _
+    omega
+  · rw [settleValue, ite_eq_right h]
+    change receiver < receiver ↔ _
+    omega
+
+/-- Two consecutive funded payments between distinct accounts have the same
+    balance effect as their sum, with the second nonce advanced by one. -/
+theorem settlement_composition (sender receiver first second nonce : Nat)
+    (budget : first + second ≤ sender) :
+    let after := settleValue sender receiver first nonce nonce
+    settleValue after.1 after.2 second (nonce + 1) (nonce + 1) =
+      settleValue sender receiver (first + second) nonce nonce := by
+  have h₁ : first ≤ sender := by omega
+  have h₂ : second ≤ sender - first := by omega
+  simp [settleValue, h₁, h₂, budget, Nat.sub_sub, Nat.add_assoc]
+
+/-- Spending the reserved amount leaves exactly enough to cover the next
+    request iff the admission budget accepts both. -/
+theorem settlement_remaining_budget (sender receiver reserved value nonce : Nat)
+    (funded : reserved ≤ sender) :
+    value ≤ (settleValue sender receiver reserved nonce nonce).1 ↔ reserved + value ≤ sender := by
+  rw [settleValue, ite_eq_left ⟨rfl, funded⟩]
+  change value ≤ sender - reserved ↔ _
+  omega
+
+/-- Value-only self-transfer in the testing pool. The recipient lookup observes
+    the same mutable account after the debit and nonce increment. -/
+def settleSelf (balance expected value nonce : Nat) : Nat × Nat :=
+  if nonce = expected ∧ value ≤ balance then (balance - value + value, expected + 1)
+  else (balance, expected)
+
+theorem settleSelf_balance (balance expected value nonce : Nat) :
+    (settleSelf balance expected value nonce).1 = balance := by
+  unfold settleSelf
+  split <;> simp <;> omega
+
+theorem settleSelf_replay (balance expected value : Nat) (funded : value ≤ balance) :
+    let after := settleSelf balance expected value expected
+    after = (balance, expected + 1) ∧ settleSelf after.1 after.2 value expected = after := by
+  simp [settleSelf, funded, Nat.sub_add_cancel funded]
 
 theorem lookupSnapshot_cons_eq {State : Type} (e : SnapshotEntry State)
     (rest : List (SnapshotEntry State)) :
@@ -292,7 +385,7 @@ inductive EffectOutcome (A E : Type) where
   | interrupted
   deriving DecidableEq, Repr
 
-/-- Model of `withSnapshot(effect)` (`Effect.acquireRelease` over `zevm_snapshot`/`zevm_revert`). -/
+/-- Model of `withSnapshot(effect)` (`Effect.acquireUseRelease` over `zevm_snapshot`/`zevm_revert`). -/
 def runWithSnapshot {State A E : Type}
     (m : SnapshotMachine State)
     (body : State → State × EffectOutcome A E) :
@@ -304,8 +397,8 @@ def runWithSnapshot {State A E : Type}
   (outcome, mReverted)
 
 /-- Theorem 5 (`withSnapshot` Resource Safety):
-    Regardless of whether the inner Effect succeeds, fails with a typed error, or is interrupted,
-    `withSnapshot` always restores the exact pre-scope EVM state and preserves outcome. -/
+    In this model the body can only change the current state, so the fresh snapshot
+    remains available for rollback on success, typed failure and interruption. -/
 theorem withSnapshot_restores_state {State A E : Type}
     (m : SnapshotMachine State)
     (body : State → State × EffectOutcome A E) :
@@ -313,6 +406,38 @@ theorem withSnapshot_restores_state {State A E : Type}
     (runWithSnapshot m body).1 = (body m.current).2 := by
   unfold runWithSnapshot
   simp [takeSnapshot, revertSnapshot, lookupSnapshot]
+
+/-- A rollback can fail independently of the body. Here E includes transport
+    errors. This models the visible exit, without assuming state restoration
+    when a snapshot has been invalidated or transport fails. -/
+def snapshotRelease {A E : Type} (body : EffectOutcome A E) (failure : Option E) :
+    EffectOutcome A E :=
+  match body with
+  | .succeeded a => match failure with
+    | none => .succeeded a
+    | some e => .failed e
+  | .failed e => .failed e
+  | .interrupted => .interrupted
+
+/-- For nested scopes in release order (inner first), a failed or interrupted
+    body keeps its exit. After success only the first rollback failure is visible. -/
+theorem snapshotRelease_nested {A E : Type} (body : EffectOutcome A E)
+    (failures : List (Option E)) :
+    failures.foldl snapshotRelease body = snapshotRelease body (failures.findSome? id) := by
+  induction failures generalizing body with
+  | nil => cases body <;> rfl
+  | cons head tail ih =>
+    rw [List.foldl_cons, ih]
+    cases head <;> cases body <;> rfl
+
+/-- With no rollback errors, any nesting depth preserves the original exit. -/
+theorem snapshotRelease_clean {A E : Type} (body : EffectOutcome A E) (n : Nat) :
+    (List.replicate n none).foldl snapshotRelease body = body := by
+  induction n with
+  | zero => rfl
+  | succ n ih =>
+    have clean : snapshotRelease body none = body := by cases body <;> rfl
+    rw [List.replicate_succ, List.foldl_cons, clean, ih]
 
 /-! ## 2. EIP-1559 `effectiveGasPrice` Bounds (`src/replay/op-stack.vibe`) -/
 
@@ -399,7 +524,7 @@ theorem effectiveGasPrice_legacy_none (baseFee : Nat) (maxTip : Option Nat) :
 
 /-! ## 3. Transaction `intrinsicGas` Lower Bounds (`src/replay/op-stack.vibe`) -/
 
-/-- Exact arithmetic model of `intrinsicGas` from `src/replay/op-stack.vibe` (lines 235-258). -/
+/-- Exact arithmetic model of `intrinsicGas` from `src/replay/op-stack.vibe`. -/
 def intrinsicGas
     (input : List UInt8) (isCreate isShanghai : Bool)
     (accessListAddresses accessListSlots authorizationCount : Nat) : Nat :=
@@ -429,5 +554,65 @@ theorem intrinsicGas_create_ge_53000
   unfold intrinsicGas
   simp
   omega
+
+/- Static ABI layout model (src/services/codec.vibe).
+   Hex syntax and runtime effects are checked separately in the consumer suite. -/
+
+/-- A legal byte width always occupies a whole number of hex digits within one word. -/
+theorem abi_uint_digits (bits : Nat) (h : 0 < bits) (lim : bits ≤ 256) (step : bits % 8 = 0) :
+    2 ≤ bits / 4 ∧ bits / 4 ≤ 64 ∧ bits / 4 * 4 = bits := by
+  omega
+
+/-- Each non-indexed input can read a complete word after checking the event data length. -/
+theorem abi_event_slice (fields indexed chars i : Nat)
+    (len : chars = (fields - indexed) * 64) (valid : i < fields - indexed) :
+    i * 64 + 64 ≤ chars := by
+  omega
+
+/-- Topic zero is reserved. Each indexed input has exactly one subsequent topic. -/
+theorem abi_event_topics (topics indexed i : Nat) (len : topics = indexed + 1) :
+    i < indexed ↔ 0 < i + 1 ∧ i + 1 < topics := by
+  omega
+
+/-- One cache key. Invalidation advances the generation and drops the entry.
+    A concurrent miss can only fill an empty slot in its starting generation. -/
+def fillCache (started current : Nat) (entry : Option Nat) (result : Nat) : Option Nat :=
+  if started = current ∧ entry = none then some result else entry
+
+theorem stale_fill_ignored (started current result : Nat) (entry : Option Nat)
+    (cleared : started < current) : fillCache started current entry result = entry := by
+  simp [fillCache, Nat.ne_of_lt cleared]
+
+theorem concurrent_fill_preserved (start current earlier later : Nat) :
+    fillCache start current (some earlier) later = some earlier := by
+  simp [fillCache]
+
+theorem fresh_miss_cached (current result : Nat) :
+    fillCache current current none result = some result := by
+  simp [fillCache]
+
+/-- Next height after a series of RPC replies, where false denotes a missing block. -/
+def nextHeight (height : Nat) : List Bool → Nat
+  | [] => height
+  | false :: rest => nextHeight height rest
+  | true :: rest => nextHeight (height + 1) rest
+
+theorem cursor_follows_deliveries (height : Nat) (replies : List Bool) :
+    nextHeight height replies = height + replies.count true := by
+  induction replies generalizing height with
+  | nil => simp [nextHeight]
+  | cons available rest ih =>
+    cases available <;> simp [nextHeight, ih] <;> omega
+
+/-- Resuming from a saved cursor gives the same height as processing both batches together. -/
+theorem nextHeight_append (height : Nat) (first second : List Bool) :
+    nextHeight height (first ++ second) = nextHeight (nextHeight height first) second := by
+  simp only [cursor_follows_deliveries, List.count_append, Nat.add_assoc]
+
+theorem missing_final_height_stays_pending (height misses : Nat) :
+    nextHeight height (List.replicate misses false) = height := by
+  induction misses with
+  | zero => rfl
+  | succ n ih => simpa [List.replicate_succ, nextHeight] using ih
 
 end TevmEffectFormal

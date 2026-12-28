@@ -1,10 +1,9 @@
 // AbiCodec service: dependency-injected ABI encoding, decoding, and keccak256 seam.
-// This is the clean integration point for voltaire-effect v2:
-//   - Swap in `VoltaireAbiCodec` once voltaire-effect v2 lands (zero changes to actions!)
-//   - Or use `AbiCodecRpcKeccak` / custom codecs immediately without blocking on Voltaire.
+// Provide VoltaireAbiCodecLive from @tevm/effect/voltaire for dynamic ABI values.
 
 import { CodecError } from "../errors.vibe"
 import type { Abi, DecodedEventLog, Hash32, Hex, LogObject } from "../types.vibe"
+import { selectFunction } from "./abi-function.vibe"
 import { Transport } from "./transport.vibe"
 
 export service AbiCodec {
@@ -18,6 +17,7 @@ export service AbiCodec {
     abi: Abi,
     functionName: string,
     data: Hex,
+    argumentCount?: number,
   ) => unknown!CodecError
   readonly encodeDeployData: (
     abi: Abi,
@@ -29,6 +29,14 @@ export service AbiCodec {
     log: LogObject,
   ) => DecodedEventLog!CodecError
   readonly keccak256: (data: Hex) => Hash32!CodecError
+}
+
+/** Hex digits in a supported scalar unsigned integer, excluding ABI padding. */
+function uintDigits(typeName: string): number {
+  if (typeName === "uint") return 64
+  if (!/^uint[1-9][0-9]{0,2}$/.test(typeName)) return 0
+  const bits = Number(typeName.slice(4))
+  return bits <= 256 && bits % 8 === 0 ? bits / 4 : 0
 }
 
 /** Helper to normalize a 32-byte ABI word from a bigint, number, boolean, or hex string. */
@@ -43,9 +51,13 @@ effect function encodeWord(typeName: string, value: unknown): string!CodecError 
     return value.slice(2).toLowerCase().padStart(64, "0")
   }
   if (typeName === "bool") {
+    if (typeof value !== "boolean") {
+      throw new CodecError({ operation: "encodeWord", message: "Expected a boolean" })
+    }
     return value ? "1".padStart(64, "0") : "0".padStart(64, "0")
   }
-  if (typeName.startsWith("uint")) {
+  const digits = uintDigits(typeName)
+  if (digits > 0) {
     let hex: string
     if (typeof value === "bigint") {
       if (value < 0n) {
@@ -65,8 +77,8 @@ effect function encodeWord(typeName: string, value: unknown): string!CodecError 
         message: `Unsupported ${typeName} argument: ${String(value)}`,
       })
     }
-    if (hex.length > 64) {
-      throw new CodecError({ operation: "encodeWord", message: `Value overflows 32 bytes for ${typeName}` })
+    if (hex.length > 64 || hex.replace(/^0+/, "").length > digits) {
+      throw new CodecError({ operation: "encodeWord", message: `Value overflows ${typeName}` })
     }
     return hex.padStart(64, "0")
   }
@@ -81,18 +93,31 @@ effect function encodeWord(typeName: string, value: unknown): string!CodecError 
   }
   throw new CodecError({
     operation: "encodeWord",
-    message: `Type "${typeName}" requires VoltaireAbiCodec (voltaire-effect v2) for full dynamic ABI encoding`,
+    message: `To encode "${typeName}", use VoltaireAbiCodecLive from @tevm/effect/voltaire`,
   })
 }
 
 effect function decodeWord(typeName: string, wordHex: string): unknown!CodecError {
+  if (!/^[0-9a-fA-F]{64}$/.test(wordHex)) {
+    throw new CodecError({ operation: "decodeWord", message: "Expected one 32-byte hex word" })
+  }
   if (typeName === "address") {
+    if (!/^0{24}/.test(wordHex)) {
+      throw new CodecError({ operation: "decodeWord", message: "Nonzero address padding" })
+    }
     return `0x${wordHex.slice(24)}` as Hex
   }
   if (typeName === "bool") {
-    return wordHex !== "".padStart(64, "0")
+    if (!/^0{63}[01]$/.test(wordHex)) {
+      throw new CodecError({ operation: "decodeWord", message: "Expected boolean word 0 or 1" })
+    }
+    return wordHex.endsWith("1")
   }
-  if (typeName.startsWith("uint")) {
+  const digits = uintDigits(typeName)
+  if (digits > 0) {
+    if (wordHex.replace(/^0+/, "").length > digits) {
+      throw new CodecError({ operation: "decodeWord", message: `Value overflows ${typeName}` })
+    }
     return try Effect.try({
       try: () => BigInt(`0x${wordHex}`),
       catch: (cause) =>
@@ -108,7 +133,7 @@ effect function decodeWord(typeName: string, wordHex: string): unknown!CodecErro
   }
   throw new CodecError({
     operation: "decodeWord",
-    message: `Type "${typeName}" requires VoltaireAbiCodec (voltaire-effect v2) for full dynamic ABI decoding`,
+    message: `To decode "${typeName}", use VoltaireAbiCodecLive from @tevm/effect/voltaire`,
   })
 }
 
@@ -129,15 +154,6 @@ function isAbiItem(raw: unknown): raw is AbiFunctionItem {
   if (typeof raw !== "object" || raw === null) return false
   const rec = raw as Record<string, unknown>
   return typeof rec["type"] === "string"
-}
-
-function findAbiFunction(abi: Abi, functionName: string): AbiFunctionItem | undefined {
-  for (const raw of abi) {
-    if (isAbiItem(raw) && raw.type === "function" && raw.name === functionName) {
-      return raw
-    }
-  }
-  return undefined
 }
 
 function findAbiConstructor(abi: Abi): AbiFunctionItem | undefined {
@@ -165,8 +181,7 @@ function utf8HexOfSignature(sig: string): Hex {
 /**
  * Built-in static ABI codec backed by ZEVM's own `web3_sha3` RPC method for Keccak-256.
  * Supports static ABI types (`address`, `bool`, `uint*`, `bytes32`) right out of the box
- * with zero external crypto dependencies — and can be swapped 1-for-1 with `VoltaireAbiCodec`
- * for full dynamic tuples, strings, arrays, and EIP-712 once voltaire-effect v2 is ready.
+ * with zero external crypto dependencies. Use `VoltaireAbiCodecLive` for tuples, strings and arrays.
  */
 export const AbiCodecZevm = Layer.effect(
   AbiCodec,
@@ -185,25 +200,24 @@ export const AbiCodecZevm = Layer.effect(
       )
     }
 
+    // ABI signatures repeat for every call and log, and each miss is a transport request.
+    const signatureHashes = new Map<string, Hash32>()
+
+    effect function hashSignature(sig: string): Hash32!CodecError {
+      const known = signatureHashes.get(sig)
+      if (known !== undefined) return known
+      const hash = try keccak256(utf8HexOfSignature(sig))
+      signatureHashes.set(sig, hash)
+      return hash
+    }
+
     return {
       keccak256,
       effect encodeFunctionData(abi: Abi, functionName: string, args: readonly unknown[] = []) {
-        const fn = findAbiFunction(abi, functionName)
-        if (fn === undefined) {
-          throw new CodecError({
-            operation: "encodeFunctionData",
-            message: `Function "${functionName}" not found in ABI`,
-          })
-        }
+        const fn = try selectFunction(abi, functionName, "encodeFunctionData", args.length)
         const inputs = fn.inputs ?? []
-        if (args.length !== inputs.length) {
-          throw new CodecError({
-            operation: "encodeFunctionData",
-            message: `Function "${functionName}" expects ${inputs.length} arguments, got ${args.length}`,
-          })
-        }
-        const sig = buildSignature(functionName, inputs)
-        const hash = try keccak256(utf8HexOfSignature(sig))
+        const sig = buildSignature(fn.name, inputs)
+        const hash = try hashSignature(sig)
         const selector = hash.slice(0, 10)
         let encodedArgs = ""
         for (let i = 0; i < inputs.length; i++) {
@@ -211,14 +225,8 @@ export const AbiCodecZevm = Layer.effect(
         }
         return `${selector}${encodedArgs}` as Hex
       },
-      effect decodeFunctionResult(abi: Abi, functionName: string, data: Hex) {
-        const fn = findAbiFunction(abi, functionName)
-        if (fn === undefined) {
-          throw new CodecError({
-            operation: "decodeFunctionResult",
-            message: `Function "${functionName}" not found in ABI`,
-          })
-        }
+      effect decodeFunctionResult(abi: Abi, functionName: string, data: Hex, argumentCount?: number) {
+        const fn = try selectFunction(abi, functionName, "decodeFunctionResult", argumentCount)
         const outputs = fn.outputs ?? []
         if (outputs.length === 0) return undefined
         const body = data.startsWith("0x") ? data.slice(2) : data
@@ -255,6 +263,7 @@ export const AbiCodecZevm = Layer.effect(
           throw new CodecError({
             operation: "decodeEventLog",
             message: "Cannot decode anonymous event log with no topics",
+            unmatchedEvent: true,
           })
         }
         const topic0 = log.topics[0].toLowerCase()
@@ -263,22 +272,27 @@ export const AbiCodecZevm = Layer.effect(
           const eventName = raw.name
           const inputs = raw.inputs ?? []
           const sig = buildSignature(eventName, inputs)
-          const hash = try keccak256(utf8HexOfSignature(sig))
+          const hash = try hashSignature(sig)
           if (hash.toLowerCase() !== topic0) continue
 
           const decodedArgs: Record<string, unknown> = {}
           const dataBody = log.data.startsWith("0x") ? log.data.slice(2) : log.data
+          const indexed = inputs.filter((input) => input.indexed).length
+          if (log.topics.length !== indexed + 1 || dataBody.length !== (inputs.length - indexed) * 64) {
+            throw new CodecError({ operation: "decodeEventLog", message: "Event topics or data do not match the ABI" })
+          }
           let topicIndex = 1
           let dataWordIndex = 0
           for (let i = 0; i < inputs.length; i++) {
             const input = inputs[i]
-            const key = input.name ?? String(i)
+            const key = input.name || String(i)
             if (input.indexed) {
               const topic = log.topics[topicIndex]
               topicIndex++
-              if (topic !== undefined) {
-                decodedArgs[key] = try decodeWord(input.type, topic.slice(2))
+              if (topic === undefined || !topic.startsWith("0x")) {
+                throw new CodecError({ operation: "decodeEventLog", message: "Expected a hex event topic" })
               }
+              decodedArgs[key] = try decodeWord(input.type, topic.slice(2))
             } else {
               const word = dataBody.slice(dataWordIndex * 64, (dataWordIndex + 1) * 64)
               dataWordIndex++
@@ -294,6 +308,7 @@ export const AbiCodecZevm = Layer.effect(
         throw new CodecError({
           operation: "decodeEventLog",
           message: `No matching event found in ABI for topic0 ${topic0}`,
+          unmatchedEvent: true,
         })
       },
     }

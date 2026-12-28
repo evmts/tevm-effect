@@ -1,0 +1,40 @@
+import type { TransportError } from "../errors.vibe"
+import type { TestTransportHandler } from "./transport.vibe"
+
+/** An absent ID is a notification. A null ID still requires a reply. */
+export function readRequest(input: unknown) {
+  if (typeof input !== "object" || input === null || Array.isArray(input)) return undefined
+  if (!("jsonrpc" in input) || input.jsonrpc !== "2.0") return undefined
+  if (!("method" in input) || typeof input.method !== "string") return undefined
+  const id = "id" in input ? input.id : undefined
+  if (id !== undefined && id !== null && typeof id !== "string" && typeof id !== "number") return undefined
+  const params = "params" in input ? input.params : []
+  return { method: input.method, id, params }
+}
+
+const invalidRequest = { jsonrpc: "2.0", id: null, error: { code: -32600, message: "Invalid Request" } }
+
+effect function dispatchOne(input: unknown, handler: TestTransportHandler): unknown!TransportError {
+  const req = readRequest(input)
+  if (req === undefined) return invalidRequest
+  const { id, method, params } = req
+  if (!Array.isArray(params)) {
+    if (id === undefined) return null
+    return { jsonrpc: "2.0", id, error: { code: -32602, message: "Expected positional parameters" } }
+  }
+  const result = try handler(method, params)
+  if (id === undefined) return null
+  return { jsonrpc: "2.0", id, result }
+}
+
+/** Dispatch each batch member in order. Notifications can change state seen by a later call. */
+export effect function dispatchTestRpc(input: unknown, handler: TestTransportHandler): unknown!TransportError {
+  if (!Array.isArray(input)) return try dispatchOne(input, handler)
+  if (input.length === 0) return invalidRequest
+  const replies: unknown[] = []
+  for (const item of input) {
+    const reply = try dispatchOne(item, handler)
+    if (reply !== null) replies.push(reply)
+  }
+  return replies.length === 0 ? null : replies
+}

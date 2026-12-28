@@ -67,9 +67,9 @@ export function voltaireEncodeDeployData(
 export function voltaireDecodeEventLog(
   abi: Abi,
   log: LogObject,
-): { readonly eventName: string; readonly args: Readonly<Record<string, unknown>> } {
+): { readonly eventName: string; readonly args: Readonly<Record<string, unknown>> } | undefined {
   if (log.topics.length === 0) {
-    throw new Error("Cannot decode anonymous event log with no topics")
+    return undefined
   }
   const topic0 = log.topics[0].toLowerCase()
   const dataBytes = VoltaireHex.toBytes(log.data as never)
@@ -87,7 +87,7 @@ export function voltaireDecodeEventLog(
     ) as Record<string, unknown>
     return { eventName: raw.name, args: decoded }
   }
-  throw new Error(`No matching event found in ABI for topic0 ${topic0}`)
+  return undefined
 }
 
 export function voltaireKeccak256(data: Hex): Hash32 {

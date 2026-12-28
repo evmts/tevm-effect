@@ -4,8 +4,12 @@
 //   - `withTransportHooks`: structured onRequest / onResponse / onError telemetry hooks
 
 import { stringifyJson } from "../hex.vibe"
+import { permitWindow } from "./permit-window.vibe"
 import { Transport } from "./transport.vibe"
-import type { TransportError } from "../errors.vibe"
+import { InvalidConfigError, type TransportError } from "../errors.vibe"
+import { measureTransport, type TransportSummary } from "./transport-diagnostics.vibe"
+
+export type { TransportSummary } from "./transport-diagnostics.vibe"
 
 const CACHEABLE_METHODS = new Set<string>([
   "eth_chainId",
@@ -19,6 +23,8 @@ const CACHEABLE_METHODS = new Set<string>([
 function isMutatingMethod(method: string): boolean {
   return (
     method.startsWith("eth_send")
+    || method.startsWith("wallet_")
+    || method === "debug_setHead"
     || method.startsWith("zevm_")
     || method.startsWith("anvil_")
     || method.startsWith("hardhat_")
@@ -28,8 +34,19 @@ function isMutatingMethod(method: string): boolean {
   )
 }
 
+function cacheableResult(method: string, value: unknown): boolean {
+  if (value === null || value === undefined) return false
+  if (method !== "eth_getTransactionByHash" && method !== "eth_getTransactionReceipt") return true
+  // A remote miner can confirm a transaction without a local mutation.
+  return (
+    typeof value === "object"
+    && "blockHash" in value && typeof value.blockHash === "string"
+    && "blockNumber" in value && typeof value.blockNumber === "string"
+  )
+}
+
 export interface TransportCacheOptions {
-  /** Maximum cached entries before oldest entries are evicted. Defaults to 512. */
+  /** Maximum cached entries before oldest entries are evicted. Defaults to 512. Zero disables caching. */
   readonly maxEntries?: number
   /** Additional method names eligible for caching. */
   readonly extraMethods?: readonly string[]
@@ -37,8 +54,8 @@ export interface TransportCacheOptions {
 
 /**
  * Wrap any injected `Transport` with an Effect `Ref`-backed read-through cache.
- * Caches immutable responses (skipping `null` receipts/txs) and automatically clears
- * cache entries when mutating methods (`zevm_*`, `eth_send*`, etc.) execute.
+ * Caches immutable responses (skipping null or pending receipts/transactions) and automatically clears
+ * entries on every exit from mutating methods or raw RPC. External reorgs are not observed.
  */
 export function withTransportCache(options: TransportCacheOptions = {}) {
   const maxEntries = options.maxEntries ?? 512
@@ -51,46 +68,51 @@ export function withTransportCache(options: TransportCacheOptions = {}) {
     Transport,
     effect {
       const inner = try Transport
-      const cacheRef = try Ref.make(new Map<string, unknown>())
+      const cacheRef = try Ref.make({ generation: 0, entries: new Map<string, unknown>() })
+      const invalidate = Ref.update(cacheRef, ({ generation }) => ({
+        generation: generation + 1,
+        entries: new Map<string, unknown>(),
+      }))
 
       return {
         effect request<T = unknown>(method: string, params: readonly unknown[] = []) {
           if (isMutatingMethod(method)) {
-            const res = try inner.request<T>(method, params)
-            try Ref.set(cacheRef, new Map<string, unknown>())
-            return res
+            // The node may apply a change even if we never receive the reply.
+            return try Effect.ensuring(inner.request<T>(method, params), invalidate)
           }
 
-          if (!allowed.has(method)) {
+          if (!(maxEntries >= 1) || !allowed.has(method)) {
             return try inner.request<T>(method, params)
           }
 
           const keyStr = (stringifyJson([method, params])) catch () => ""
+          const { generation, entries } = try Ref.get(cacheRef)
           if (keyStr.length > 0) {
-            const existing = (try Ref.get(cacheRef)).get(keyStr)
+            const existing = entries.get(keyStr)
             if (existing !== undefined) {
               return existing as T
             }
           }
 
           const value = try inner.request<T>(method, params)
-          if (keyStr.length > 0 && value !== null && value !== undefined) {
-            try Ref.update(cacheRef, (map) => {
-              const next = new Map(map)
+          if (keyStr.length > 0 && cacheableResult(method, value)) {
+            try Ref.update(cacheRef, (state) => {
+              // A mutation or another fill may have completed during this request.
+              if (state.generation !== generation || state.entries.has(keyStr)) return state
+              // This map belongs to one generation. No fiber can interleave during the update.
+              const next = state.entries
               if (next.size >= maxEntries) {
                 const firstKey = next.keys().next().value
                 if (firstKey !== undefined) next.delete(firstKey)
               }
               next.set(keyStr, value)
-              return next
+              return state
             })
           }
           return value
         },
         effect rpc(rawJson: string) {
-          const res = try inner.rpc(rawJson)
-          try Ref.set(cacheRef, new Map<string, unknown>())
-          return res
+          return try Effect.ensuring(inner.rpc(rawJson), invalidate)
         },
       }
     },
@@ -98,9 +120,9 @@ export function withTransportCache(options: TransportCacheOptions = {}) {
 }
 
 export interface TransportRateLimitOptions {
-  /** Maximum number of RPC requests permitted per sliding window. */
+  /** Positive safe integer giving the maximum RPC requests per sliding window. */
   readonly maxRequests: number
-  /** Window duration (driven by Effect Clock). */
+  /** Finite, positive window duration (driven by Effect Clock). */
   readonly window: Duration.Input
 }
 
@@ -113,29 +135,35 @@ export function withTransportRateLimit(options: TransportRateLimitOptions) {
     when Option.Some(let duration): Duration.toMillis(duration);
     default: 0;
   }
-  const limit = Math.max(1, Math.trunc(options.maxRequests))
+  const limit = options.maxRequests
 
   return Layer.effect(
     Transport,
     effect {
+      if (!Number.isSafeInteger(limit) || limit <= 0) {
+        throw new InvalidConfigError({
+          field: "maxRequests",
+          value: limit,
+          reason: "maxRequests must be a positive safe integer",
+        })
+      }
+      if (!Number.isFinite(windowMs) || windowMs <= 0) {
+        throw new InvalidConfigError({
+          field: "window",
+          value: options.window,
+          reason: "window must be a finite, positive duration",
+        })
+      }
       const inner = try Transport
       const lock = try Semaphore.make(1)
-      const timestampsRef = try Ref.make<readonly number[]>([])
+      const admit = permitWindow(limit, windowMs)
 
       effect function acquirePermit(): void!never {
         while (true) {
           const waitMs = try lock.withPermits(1)(
             effect {
               const now = try Clock.currentTimeMillis
-              const cutoff = now - windowMs
-              const active = (try Ref.get(timestampsRef)).filter((t) => t > cutoff)
-              if (active.length < limit) {
-                try Ref.set(timestampsRef, [...active, now])
-                return 0
-              }
-              const oldest = active[0] ?? now
-              try Ref.set(timestampsRef, active)
-              return Math.max(1, oldest + windowMs - now)
+              return admit(now)
             },
           )
           if (waitMs <= 0) return
@@ -158,6 +186,9 @@ export function withTransportRateLimit(options: TransportRateLimitOptions) {
 }
 
 export interface TransportHooks {
+  /** Payload-free timing for both typed requests and raw RPC, including batches and notifications. */
+  readonly onComplete?: (summary: TransportSummary) => void!!
+  /** Typed request hooks receive unfiltered application data. */
   readonly onRequest?: (info: { readonly method: string; readonly params: readonly unknown[] }) => void!!
   readonly onResponse?: (info: {
     readonly method: string
@@ -184,9 +215,11 @@ export function withTransportHooks(hooks: TransportHooks) {
           if (hooks.onRequest !== undefined) {
             try hooks.onRequest({ method, params })
           }
-          const start = try Clock.currentTimeMillis
-          const outcome = try exit(inner.request<T>(method, params))
-          const durationMs = (try Clock.currentTimeMillis) - start
+          const { outcome, durationMs } = try measureTransport(
+            "request",
+            inner.request<T>(method, params),
+            hooks.onComplete,
+          )
           if (Exit.isSuccess(outcome)) {
             if (hooks.onResponse !== undefined) {
               try hooks.onResponse({ method, params, result: outcome.value, durationMs })
@@ -200,7 +233,10 @@ export function withTransportHooks(hooks: TransportHooks) {
           return try Effect.failCause(outcome.cause)
         },
         effect rpc(rawJson: string) {
-          return try inner.rpc(rawJson)
+          if (hooks.onComplete === undefined) return try inner.rpc(rawJson)
+          const { outcome } = try measureTransport("rpc", inner.rpc(rawJson), hooks.onComplete)
+          if (Exit.isSuccess(outcome)) return outcome.value
+          return try Effect.failCause(outcome.cause)
         },
       }
     },

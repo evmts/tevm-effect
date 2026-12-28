@@ -1,6 +1,13 @@
 import { assert, describe, it } from "@effect/vitest"
-import { HttpClientRequest, HttpRouter, HttpServerRequest } from "effect/http"
-import { AnvilCommon, makeJsonRpcHttpRouter, TevmCoreLive } from "../index.vibe"
+import { HttpClientRequest, HttpRouter, HttpServerRequest, HttpServerResponse } from "effect/http"
+import {
+  AnvilCommon,
+  makeJsonRpcHttpRouter,
+  testTransport,
+  TevmCoreLive,
+  TransportError,
+  withTransportHooks,
+} from "../index.vibe"
 import { ZevmBackendMemory } from "../testing/index.vibe"
 
 const MemoryTevm = Layer.provideMerge(
@@ -16,6 +23,75 @@ function jsonPost(body: string, contentType: string = "application/json") {
 }
 
 describe("Platform-Agnostic Effect HTTP JSON-RPC Server", () => {
+  it.effect("suppresses failed notifications and retains call IDs in failed batches", effect () => {
+    const failing = testTransport(effect () => {
+      throw new TransportError({ transport: "test", code: -32000, message: "synthetic details" })
+    })
+    const appLayer = HttpRouter.provideRequest(failing)(makeJsonRpcHttpRouter())
+    const notify = "{\"jsonrpc\":\"2.0\",\"method\":\"tick\"}"
+    const first = "{\"jsonrpc\":\"2.0\",\"id\":0,\"method\":\"read\"}"
+    const second = "{\"jsonrpc\":\"2.0\",\"id\":\"next\",\"method\":\"read\"}"
+    try scoped(effect {
+      const app = try HttpRouter.toHttpEffect(appLayer)
+      for (const body of [notify, `[${notify},${notify}]`]) {
+        provide HttpServerRequest.HttpServerRequest = jsonPost(body) {
+          const response = try app
+          try Effect.try(() => assert.strictEqual(response.status, 204))
+        }
+      }
+      const batch = `[${first},${notify},${second}]`
+      provide HttpServerRequest.HttpServerRequest = jsonPost(batch) {
+        const response = try app
+        const text = try HttpServerResponse.toClientResponse(response).text
+        try Effect.try(() => {
+          assert.strictEqual(response.status, 200)
+          const error = { code: -32000, message: "Internal error" }
+          assert.deepStrictEqual(JSON.parse(text), [
+            { jsonrpc: "2.0", id: 0, error },
+            { jsonrpc: "2.0", id: "next", error },
+          ])
+        })
+      }
+    })
+  })
+
+  it.effect("keeps numeric failure codes without exposing upstream diagnostics", effect () => {
+    const summaries: unknown[] = []
+    const hooks = withTransportHooks({
+      effect onComplete(info) {
+        summaries.push(info)
+      },
+    })
+    const failing = testTransport(effect () => {
+      throw new TransportError({
+        transport: "test",
+        code: -32000,
+        message: "synthetic-url",
+        data: "synthetic-body",
+        cause: "synthetic-cause",
+      })
+    })
+    const routes = makeJsonRpcHttpRouter({ cors: true })
+    const App = HttpRouter.provideRequest(Layer.provide(hooks, failing))(routes)
+    try scoped(effect {
+      const app = try HttpRouter.toHttpEffect(App)
+      provide HttpServerRequest.HttpServerRequest = jsonPost('{"jsonrpc":"2.0","id":7,"method":"synthetic-method"}') {
+        const response = try app
+        const text = try HttpServerResponse.toClientResponse(response).text
+        try Effect.try(() => {
+          assert.strictEqual(response.status, 200)
+          assert.strictEqual(response.headers["access-control-allow-origin"], "*")
+          assert.deepStrictEqual(JSON.parse(text), {
+            jsonrpc: "2.0",
+            id: 7,
+            error: { code: -32000, message: "Internal error" },
+          })
+          assert.deepStrictEqual(summaries, [{ operation: "rpc", outcome: "failure", durationMs: 0 }])
+        })
+      }
+    })
+  })
+
   it.effect("handles single requests, batches, notifications, CORS, and HTTP error codes without a socket", effect () => {
     const Routes = makeJsonRpcHttpRouter({
       cors: true,
@@ -74,6 +150,29 @@ describe("Platform-Agnostic Effect HTTP JSON-RPC Server", () => {
         const preflight = try app
         try Effect.try(() => assert.strictEqual(preflight.status, 204))
         try Effect.try(() => assert.strictEqual(preflight.headers["access-control-allow-methods"], "POST, OPTIONS"))
+      }
+    })
+  })
+})
+
+describe("HTTP JSON-RPC body size boundaries", () => {
+  it.effect("counts UTF-8 bytes and accepts the exact body size limit", effect () => {
+    const asciiBody = "{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"eth_chainId\",\"params\":[],\"pad\":\"a\"}"
+    const unicodeBody = asciiBody.replace("\"pad\":\"a\"", "\"pad\":\"é\"")
+    const Routes = makeJsonRpcHttpRouter({ maxBodySize: asciiBody.length })
+    const App = HttpRouter.provideRequest(MemoryTevm)(Routes)
+
+    try scoped(effect {
+      const app = try HttpRouter.toHttpEffect(App)
+
+      provide HttpServerRequest.HttpServerRequest = jsonPost(asciiBody) {
+        const response = try app
+        try Effect.try(() => assert.strictEqual(response.status, 200))
+      }
+
+      provide HttpServerRequest.HttpServerRequest = jsonPost(unicodeBody) {
+        const response = try app
+        try Effect.try(() => assert.strictEqual(response.status, 413))
       }
     })
   })

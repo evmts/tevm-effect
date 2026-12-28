@@ -1,0 +1,97 @@
+import { assert, describe, it } from "@effect/vitest"
+import { TestClock } from "effect/testing"
+import {
+  AnvilCommon,
+  Evm,
+  EvmLive,
+  testTransport,
+  Transport,
+  TransportError,
+  ZevmBackendFromTransport,
+} from "../index.vibe"
+
+function engine(transport: Layer.Layer<Transport>) {
+  const backend = Layer.provide(ZevmBackendFromTransport, transport)
+  return Layer.provide(EvmLive, Layer.merge(AnvilCommon, backend))
+}
+
+describe("Evm.events diagnostics", () => {
+  it.effect("a stalled observer retains the newest 256 events without blocking RPC or other observers", effect () => {
+    const mock = testTransport(effect (_method, params) => params[0] ?? true)
+    provide engine(mock) {
+      const evm = try Evm
+      const resume = try Deferred.make<void>()
+      const slow: unknown[] = []
+      const fast: unknown[] = []
+      const paused = fork Stream.runForEach(evm.events, effect (event) => {
+        if (event._tag === "Request" && event.method === "pause") try Deferred.await(resume)
+        if (event._tag === "Response" && event.method === "echo") slow.push(event.result)
+      })
+      const live = fork Stream.runForEach(evm.events, effect (event) => {
+        if (event._tag === "Response" && event.method === "echo") fast.push(event.result)
+      })
+      try TestClock.adjust(0)
+      try evm.request("pause")
+      try TestClock.adjust(0)
+      const expected = Array.from({ length: 160 }, (_, i) => i)
+      for (const number of expected) {
+        const response = try evm.request("echo", [number])
+        try Effect.try(() => assert.strictEqual(response, number))
+        if (number % 20 === 0) try Effect.yieldNow
+      }
+      try TestClock.adjust(0)
+      try Effect.try(() => assert.deepStrictEqual(fast, expected))
+      try Deferred.succeed(resume, undefined)
+      try TestClock.adjust(0)
+      try Fiber.interrupt(paused)
+      try Fiber.interrupt(live)
+      try Effect.try(() => assert.deepStrictEqual(slow, expected.slice(-128)))
+    }
+  })
+
+  it.effect("reports one terminal event per call and preserves caller errors", effect () => {
+    let mode = "success"
+    const mock = testTransport(effect () => true)
+    const faulty = Layer.effect(
+      Transport,
+      effect {
+        const inner = try Transport
+        return {
+          ...inner,
+          effect rpc(raw: string) {
+            if (mode === "dispatch") throw new TransportError({ transport: "test", message: "synthetic details" })
+            if (mode === "null") return null
+            if (mode === "malformed") return "malformed body"
+            if (mode === "mismatch") return "{\"jsonrpc\":\"2.0\",\"id\":0,\"result\":false}"
+            const response = try inner.rpc(raw)
+            if (mode !== "rpc" || response === null) return response
+            return response.replace("\"result\":true", "\"error\":{\"code\":-32601,\"message\":\"unknown\"}")
+          },
+        }
+      },
+    )
+    provide engine(Layer.provide(faulty, mock)) {
+      const evm = try Evm
+      const events: string[] = []
+      const replies: unknown[] = []
+      const listener = fork Stream.runForEach(evm.events, effect (event) => {
+        events.push(event._tag === "RpcFailure" ? event.error._tag : event._tag)
+      })
+      try TestClock.adjust(0)
+      for (const name of ["dispatch", "null", "malformed", "mismatch", "rpc", "success"]) {
+        mode = name
+        const result = evm.request(name) catch (err) => err._tag
+        replies.push(result)
+      }
+      try TestClock.adjust(0)
+      try Fiber.interrupt(listener)
+      try Effect.try(() => {
+        const parse = "JsonRpcParseError"
+        const missing = "JsonRpcMethodNotFoundError"
+        assert.deepStrictEqual(replies, ["ZevmBindingError", parse, parse, parse, missing, true])
+        const terminal = ["JsonRpcInternalError", parse, parse, parse, missing, "Response"]
+        assert.deepStrictEqual(events, terminal.flatMap((tag) => ["Request", tag]))
+      })
+    }
+  })
+})

@@ -1,7 +1,8 @@
-import { closeOnce } from "./close.ts"
 // Platform-agnostic WebAssembly ZevmBackend Layer for Cloudflare Workers, Browsers, and Node.js.
 // Zero node:* imports.
 
+import { closeOnce } from "./close.ts"
+import { firstFullClientField } from "./full-client.ts"
 import { ZevmBindingError } from "../errors.vibe"
 import {
   type LightClientConfig,
@@ -44,10 +45,16 @@ export function ZevmBackendWasm(
 
         abiVersion: () => Effect.succeed(1),
 
-        createNode: (config: NativeNodeConfig) =>
-          acquireRelease(
+        createNode: (config: NativeNodeConfig) => {
+          const field = firstFullClientField(config)
+          if (field !== undefined) {
+            return fail(new ZevmBindingError({
+              reason: `Full-client option ${field} is not supported on the WebAssembly backend`,
+            }))
+          }
+          return acquireRelease(
             tryPromise({
-              try: () => instantiateWasmZevmNode(module, config.chainId ?? 31337),
+              try: () => instantiateWasmZevmNode(module, config.chainId ?? 31337, config.hardfork),
               catch: (cause) =>
                 new ZevmBindingError({
                   reason: `Failed to initialize ZEVM WASM node: ${errorMessage(cause)}`,
@@ -59,21 +66,22 @@ export function ZevmBackendWasm(
                 closeOnce(raw)
               }),
           )
-          |> Effect.map(%, (raw): ZevmNodeHandle => ({
-            rpc: (rawJson: string) =>
-              Effect.try({
-                try: () => raw.rpc(rawJson),
-                catch: (cause) =>
-                  new ZevmBindingError({
-                    reason: `ZEVM WASM RPC failed: ${errorMessage(cause)}`,
-                    cause,
-                  }),
-              }),
-            close: () =>
-              Effect.sync(() => {
-                closeOnce(raw)
-              }),
-          })),
+            |> Effect.map(%, (raw): ZevmNodeHandle => ({
+              rpc: (rawJson: string) =>
+                Effect.try({
+                  try: () => raw.rpc(rawJson),
+                  catch: (cause) =>
+                    new ZevmBindingError({
+                      reason: `ZEVM WASM RPC failed: ${errorMessage(cause)}`,
+                      cause,
+                    }),
+                }),
+              close: () =>
+                Effect.sync(() => {
+                  closeOnce(raw)
+                }),
+            }))
+        },
 
         createLightClient: (_config: LightClientConfig): ZevmLightClientHandle!ZevmBindingError!Scope.Scope =>
           fail(

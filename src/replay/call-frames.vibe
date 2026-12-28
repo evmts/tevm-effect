@@ -44,7 +44,8 @@ export interface TopCallInput {
 }
 
 module utf8Bridge {
-  const dec = new TextDecoder("utf-8", { fatal: false })
+  // Solidity strings are payloads. A leading U+FEFF belongs to the revert reason.
+  const dec = new TextDecoder("utf-8", { fatal: false, ignoreBOM: true })
 
   /** @throws {never} */
   export function decodeUtf8Lossy(bytes: Uint8Array): string {
@@ -262,6 +263,11 @@ function closeEntered(
   }
   if (isCreate(b.type)) {
     const word = parentStep === undefined ? 0n : stackTop(parentStep)
+    // Code deposit can fail after initcode returns. Only an observed zero result proves failure.
+    if (word === 0n && parentStep !== undefined && parentStep.stack.length > 0 && b.error === undefined) {
+      b.error = "call failed"
+      b.output = EMPTY
+    }
     b.to = word === 0n ? undefined : wordToAddress(word)
     contexts[frame.ctx] = b.to ?? ZERO_ADDRESS
   }

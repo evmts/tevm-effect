@@ -4,6 +4,7 @@
 
 import { CodecError, TransportError } from "../errors.vibe"
 import { toQuantityHex } from "../hex.vibe"
+import { BlockPollInterval } from "../services/config.vibe"
 import { Transport } from "../services/transport.vibe"
 import { blockStream, logStream } from "../streams/index.vibe"
 import type { BlockObject, LogFilter, LogObject, QuantityHex } from "../types.vibe"
@@ -39,75 +40,77 @@ export const SubscriptionManagerLive = Layer.effect(
   SubscriptionManager,
   effect {
     const transport = try Transport
-    const scope = try Effect.scope
     const nextIdRef = try Ref.make(0n)
-    const fibersRef = try Ref.make(new Map<string, Fiber.Fiber<void, TransportError | CodecError>>())
     const bus = try PubSub.unbounded<SubscriptionNotification>()
+    try Effect.addFinalizer(() => PubSub.shutdown(bus))
 
-    try Effect.addFinalizer(() =>
-      effect {
-        const active = try Ref.getAndSet(fibersRef, new Map())
-        for (const fib of active.values()) {
-          try Fiber.interrupt(fib)
-        }
-        try PubSub.shutdown(bus)
-      }
-    )
+    const scope = try Effect.scope
+    type Poller = Fiber.Fiber<void, TransportError | CodecError>
+    const active = try Ref.make(new Map<QuantityHex, Poller>())
+
+    // Remove before waiting for interruption so only one caller can claim cancellation.
+    function take(id: QuantityHex) {
+      return Ref.modify(active, (current) => {
+        const fiber = current.get(id)
+        if (fiber === undefined) return [undefined, current] as const
+        const next = new Map(current)
+        next.delete(id)
+        return [fiber, next] as const
+      })
+    }
+
+    function start(id: QuantityHex, runner: void!(TransportError | CodecError)) {
+      return Effect.uninterruptible(effect {
+        // Start the first head read before returning the ID. A slow RPC must remain cancellable.
+        // Even a synchronous failure must wait for registration before retiring the ID.
+        const ready = try Deferred.make<void>()
+        const retire = Effect.andThen(Deferred.await(ready), take(id))
+        const fiber = try Effect.forkIn(Effect.ensuring(runner, retire), scope, { startImmediately: true })
+        try Ref.update(active, (current) => new Map(current).set(id, fiber))
+        try Deferred.succeed(ready, undefined)
+      })
+    }
 
     return {
-      effect subscribeNewHeads(pollInterval: Duration.Input = "50 millis") {
+      effect subscribeNewHeads(pollInterval?: Duration.Input) {
+        const interval = pollInterval ?? (try BlockPollInterval)
         const idNum = try Ref.updateAndGet(nextIdRef, (n) => n + 1n)
         const subscriptionId = toQuantityHex(idNum)
         const runner = effect {
           provide Transport = transport {
-            for try (const block of blockStream<false>({ pollInterval })) {
+            for try (const block of blockStream<false>({ pollInterval: interval })) {
               try PubSub.publish(bus, SubscriptionNotification.NewHead({ subscriptionId, block }))
             }
           }
         }
-        const fib = fork.in(scope) runner
-        try Ref.update(fibersRef, (m) => {
-          const next = new Map(m)
-          next.set(subscriptionId, fib)
-          return next
-        })
+        try start(subscriptionId, runner)
         return subscriptionId
       },
       effect subscribeLogs(
         filter: Omit<LogFilter, "fromBlock" | "toBlock" | "blockHash"> = {},
-        pollInterval: Duration.Input = "50 millis",
+        pollInterval?: Duration.Input,
       ) {
+        const interval = pollInterval ?? (try BlockPollInterval)
         const idNum = try Ref.updateAndGet(nextIdRef, (n) => n + 1n)
         const subscriptionId = toQuantityHex(idNum)
         const runner = effect {
           provide Transport = transport {
-            for try (const log of logStream(filter, { pollInterval })) {
+            for try (const log of logStream(filter, { pollInterval: interval })) {
               try PubSub.publish(bus, SubscriptionNotification.Log({ subscriptionId, log }))
             }
           }
         }
-        const fib = fork.in(scope) runner
-        try Ref.update(fibersRef, (m) => {
-          const next = new Map(m)
-          next.set(subscriptionId, fib)
-          return next
-        })
+        try start(subscriptionId, runner)
         return subscriptionId
       },
       effect unsubscribe(subscriptionId: QuantityHex) {
-        const map = try Ref.get(fibersRef)
-        const fib = map.get(subscriptionId)
-        if (fib === undefined) return false
-        try Ref.update(fibersRef, (m) => {
-          const next = new Map(m)
-          next.delete(subscriptionId)
-          return next
-        })
-        try Fiber.interrupt(fib)
+        const fiber = try take(subscriptionId)
+        if (fiber === undefined) return false
+        try Fiber.interrupt(fiber)
         return true
       },
       effect activeIds() {
-        return Array.from((try Ref.get(fibersRef)).keys()) as QuantityHex[]
+        return Array.from((try Ref.get(active)).keys())
       },
       notifications: Stream.fromPubSub(bus),
     }

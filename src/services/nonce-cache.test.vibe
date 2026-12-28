@@ -1,0 +1,64 @@
+import { assert, describe, it } from "@effect/vitest"
+import {
+  AnvilCommon,
+  NonceManager,
+  NonceManagerLive,
+  tevmRevert,
+  tevmSetNonce,
+  tevmSnapshot,
+  TevmCoreLive,
+} from "../index.vibe"
+import { DEFAULT_DEV_ACCOUNTS, ZevmBackendMemory } from "../testing/index.vibe"
+
+const MemoryTevm = Layer.provideMerge(
+  TevmCoreLive,
+  Layer.merge(AnvilCommon, ZevmBackendMemory),
+)
+const NonceStack = Layer.provideMerge(NonceManagerLive, MemoryTevm)
+const alice = DEFAULT_DEV_ACCOUNTS[0]
+const bob = DEFAULT_DEV_ACCOUNTS[1]
+
+describe("NonceManager cache lifetime", () => {
+  it.effect("peeking caches a nonzero chain value without reserving it", effect () => {
+    provide NonceStack {
+      const manager = try NonceManager
+      try tevmSetNonce(alice, 17n)
+      const seen = try manager.peek(alice)
+      try tevmSetNonce(alice, 24n)
+      const reserved = try manager.consume(alice)
+      const next = try manager.peek(alice)
+      try Effect.try(() => assert.deepStrictEqual([seen, reserved, next], [17n, 17n, 18n]))
+    }
+  })
+
+  it.effect("reset refreshes one sender without clearing another reservation", effect () => {
+    provide NonceStack {
+      const manager = try NonceManager
+      try manager.consume(alice)
+      try manager.consume(bob)
+      try tevmSetNonce(alice, 9n)
+      try tevmSetNonce(bob, 11n)
+      try manager.reset(alice)
+      const a = try manager.consume(alice)
+      const b = try manager.consume(bob)
+      try Effect.try(() => assert.deepStrictEqual([a, b], [9n, 1n]))
+    }
+  })
+
+  it.effect("resetAll reloads every sender after a backend rollback", effect () => {
+    provide NonceStack {
+      const manager = try NonceManager
+      try tevmSetNonce(bob, 3n)
+      const snapshot = try tevmSnapshot()
+      try tevmSetNonce(alice, 14n)
+      try tevmSetNonce(bob, 42n)
+      try manager.consume(alice)
+      try manager.consume(bob)
+      try tevmRevert(snapshot)
+      try manager.resetAll()
+      const a = try manager.peek(alice)
+      const b = try manager.peek(bob)
+      try Effect.try(() => assert.deepStrictEqual([a, b], [0n, 3n]))
+    }
+  })
+})

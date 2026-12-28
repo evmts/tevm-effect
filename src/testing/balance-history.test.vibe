@@ -1,0 +1,108 @@
+import { assert, describe, it } from "@effect/vitest"
+import { safeBigInt } from "./math.ts"
+import { balanceHistory } from "./balance-history.vibe"
+
+function fixture() {
+  const accounts = new Map([["a", { balance: 4n }]])
+  const archive = balanceHistory(accounts)
+  archive.seal(0)
+  function edit(address: string, balance: bigint) {
+    accounts.set(address.toLowerCase(), { balance })
+    archive.mark(address)
+  }
+  return { accounts, edit, ...archive }
+}
+
+describe("balance checkpoints", () => {
+  it("copies the funded genesis independently of later mutation", () => {
+    const f = fixture()
+    f.edit("a", 20n)
+    assert.strictEqual(f.read("a", 0), 4n)
+  })
+
+  it("uses the final edit at a given height", () => {
+    const f = fixture()
+    f.edit("a", 3n)
+    f.edit("A", 7n)
+    f.seal(1)
+    assert.strictEqual(f.read("a", 1), 7n)
+  })
+
+  it("resolves the preceding checkpoint between edits", () => {
+    const f = fixture()
+    f.edit("a", 8n)
+    f.seal(3)
+    f.edit("a", 9n)
+    f.seal(300)
+    assert.strictEqual(f.read("a", 299), 8n)
+  })
+
+  it("keeps a zero checkpoint after spending the whole balance", () => {
+    const f = fixture()
+    f.edit("a", 0n)
+    f.seal(1)
+    f.seal(2)
+    assert.strictEqual(f.read("a", 2), 0n)
+  })
+
+  it("returns zero before the first deposit", () => {
+    const f = fixture()
+    f.edit("b", 1n)
+    f.seal(9)
+    assert.strictEqual(f.read("b", 8), 0n)
+  })
+
+  it("represents removal and recreation independently", () => {
+    const f = fixture()
+    f.accounts.clear()
+    f.mark("a")
+    f.seal(1)
+    f.edit("a", 12n)
+    f.seal(2)
+    assert.strictEqual(f.read("a", 1), 0n)
+    assert.strictEqual(f.read("a", 2), 12n)
+  })
+
+  it("clears discarded branch deposits", () => {
+    const f = fixture()
+    f.edit("b", 7n)
+    f.seal(1)
+    f.accounts.delete("b")
+    f.rewind(1)
+    f.seal(1)
+    assert.strictEqual(f.read("b", 1), 0n)
+  })
+
+  it("archives a restored edit even without a subsequent mark", () => {
+    const f = fixture()
+    f.edit("a", 7n)
+    f.seal(1)
+    f.accounts.set("a", { balance: 6n })
+    f.rewind(1)
+    f.seal(1)
+    assert.strictEqual(f.read("a", 1), 6n)
+  })
+
+  it("drops checkpoints from replaced genesis", () => {
+    const f = fixture()
+    f.accounts.clear()
+    f.rewind(0)
+    f.seal(0)
+    assert.strictEqual(f.read("a", 0), 0n)
+  })
+
+  it("matches a full-state oracle across 64 branches with different edit intervals", () => {
+    for (let span = 1; span <= 64; span++) {
+      const f = fixture()
+      const expected = [4n]
+      for (let height = 1; height <= 128; height++) {
+        if (height % span === 0) f.edit("a", safeBigInt(height % 17))
+        expected.push(f.accounts.get("a")?.balance ?? 0n)
+        f.seal(height)
+      }
+      for (let height = 0; height <= 128; height++) {
+        assert.strictEqual(f.read("a", height), expected[height])
+      }
+    }
+  })
+})

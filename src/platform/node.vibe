@@ -1,8 +1,9 @@
-import { closeOnce } from "./close.ts"
 // Node.js ZevmBackend Layer wrapping the native @evmts/zevm N-API bindings.
 // Every NativeNode and LightClient handle is managed via Effect acquireRelease
 // so native Zig memory is always freed when the enclosing Scope closes.
 
+import { closeOnce } from "./close.ts"
+import { firstFullClientField } from "./full-client.ts"
 import { ZevmBindingError } from "../errors.vibe"
 import {
   type LightClientConfig,
@@ -18,6 +19,7 @@ import {
   loadZevmModule,
   networkNameToCode,
   type NodeZevmBackendOptions,
+  type RawZevmNativeConfig,
 } from "./node-backend.ts"
 import { makeNodeHttpServerLayer } from "./node-server.ts"
 import { HttpRouter } from "effect/http"
@@ -73,17 +75,7 @@ export function ZevmBackendNode(options: NodeZevmBackendOptions = {}) {
           })
         },
         effect createNode(config: NativeNodeConfig) {
-          const nativeConfig: {
-            chain_id?: number
-            hardfork?: string
-            datadir?: string
-            storage_engine?: "flat_lsm" | "legacy_disk"
-            cache_mb?: number
-            history_retention?: number
-            era1_dir?: string
-            genesis_alloc_path?: string
-            allow_engine_methods?: boolean
-          } = {}
+          const nativeConfig: RawZevmNativeConfig = {}
           if (config.chainId !== undefined) nativeConfig.chain_id = config.chainId
           if (config.hardfork !== undefined) nativeConfig.hardfork = config.hardfork
           if (config.datadir !== undefined) nativeConfig.datadir = config.datadir
@@ -94,14 +86,7 @@ export function ZevmBackendNode(options: NodeZevmBackendOptions = {}) {
           if (config.genesisAllocPath !== undefined) nativeConfig.genesis_alloc_path = config.genesisAllocPath
           if (config.allowEngineMethods !== undefined) nativeConfig.allow_engine_methods = config.allowEngineMethods
 
-          const hasFullClientConfig = config.datadir !== undefined
-            || config.storageEngine !== undefined
-            || config.cacheMb !== undefined
-            || config.historyRetention !== undefined
-            || config.era1Dir !== undefined
-            || config.genesisAllocPath !== undefined
-            || config.allowEngineMethods !== undefined
-
+          const hasFullClientConfig = firstFullClientField(config) !== undefined
           const rawNode = try acquireRelease(
             Effect.try({
               try: () => createNativeNodeWithFallback(mod, nativeConfig, hasFullClientConfig),

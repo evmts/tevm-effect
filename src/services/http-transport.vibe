@@ -1,0 +1,80 @@
+// Keep HTTP failures separate from valid JSON-RPC replies. Client errors may retain
+// the full URL, request headers and payload, even if their rendered message is safe.
+import { HttpClient, HttpClientRequest } from "effect/http"
+import { classifyRpcError, toTransportError, TransportError } from "../errors.vibe"
+import { parseJson, stringifyJson } from "../hex.vibe"
+import { isResponse } from "./response.vibe"
+
+export interface HttpTransportOptions {
+  readonly headers?: Readonly<Record<string, string>>
+  readonly timeout?: Duration.Input
+}
+
+function makeDispatch(client: HttpClient.HttpClient, url: string, options: HttpTransportOptions) {
+  const scopedClient = HttpClient.withScope(client)
+  return effect (rawJson: string, method?: string): (string | null)!TransportError => {
+    let req = HttpClientRequest.post(url)
+    if (options.headers !== undefined) {
+      for (const [k, v] of Object.entries(options.headers)) {
+        req = HttpClientRequest.setHeader(req, k, v)
+      }
+    }
+    req = HttpClientRequest.bodyText(req, rawJson, "application/json")
+
+    // Close unread error bodies on scope exit. The default client span can include
+    // URL paths, queries and headers. Use the bounded transport span instead.
+    const send = scoped(effect {
+      const response = try Effect.mapError(
+        Effect.provideService(scopedClient.execute(req), HttpClient.TracerDisabledWhen, () => true),
+        () => new TransportError({ transport: "http", method, message: "HTTP request failed" }),
+      )
+      const statusCode = response.status
+      if (statusCode === 204) return null
+      if (statusCode < 200 || statusCode >= 300) {
+        throw new TransportError({ transport: "http", method, statusCode, message: "HTTP status error" })
+      }
+      return try Effect.mapError(
+        response.text,
+        () =>
+          new TransportError({ transport: "http", method, statusCode, message: "Failed to read HTTP response body" }),
+      )
+    })
+
+    if (options.timeout === undefined) return try send
+    return try Effect.timeoutOrElse(send, {
+      duration: options.timeout,
+      orElse: () => Effect.fail(new TransportError({ transport: "http", method, message: "HTTP request timed out" })),
+    })
+  }
+}
+
+export effect function makeHttpTransport(url: string, options: HttpTransportOptions) {
+  const dispatchRaw = makeDispatch(try HttpClient.HttpClient, url, options)
+  const nextIdRef = try Ref.make(0)
+  return {
+    effect request<T = unknown>(method: string, params: readonly unknown[] = []) {
+      const id = try Ref.updateAndGet(nextIdRef, (n) => n + 1)
+      const body = try Effect.mapError(
+        stringifyJson({ jsonrpc: "2.0", id, method, params }),
+        () => new TransportError({ transport: "http", method, message: "Failed to encode JSON-RPC request" }),
+      )
+      const raw = try dispatchRaw(body, method)
+      if (raw === null) {
+        throw new TransportError({ transport: "http", method, statusCode: 204, message: "Empty JSON-RPC response" })
+      }
+      const invalid = () => new TransportError({
+        transport: "http",
+        method,
+        code: -32700,
+        message: "Invalid JSON-RPC response",
+      })
+      const decoded = try Effect.mapError(parseJson(raw), invalid)
+      if (!isResponse(decoded) || decoded.id !== id) throw invalid()
+      if ("error" in decoded) {
+        throw toTransportError("http", method, classifyRpcError(method, decoded.error))
+      }
+      return decoded.result as T
+    },
+    rpc: (rawJson: string) => dispatchRaw(rawJson),
+  }
+}

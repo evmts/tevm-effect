@@ -1,0 +1,103 @@
+import type { LogObject } from "../types.vibe"
+import { parseHexToBigInt, safeBigInt } from "./math.ts"
+
+export type LogQueryResult =
+  | { readonly ok: true; readonly logs: readonly LogObject[] }
+  | { readonly ok: false; readonly code: number; readonly message: string }
+
+/** Accepted lowercase values, or null for a wildcard. */
+type Matcher = ReadonlySet<string> | null
+
+const ADDRESS = /^0x[0-9a-f]{40}$/i
+const WORD = /^0x[0-9a-f]{64}$/i
+const HEAD_TAGS: readonly unknown[] = [undefined, null, "latest", "pending", "safe", "finalized"]
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null && !Array.isArray(value)
+}
+
+function invalid(message: string): LogQueryResult {
+  return { ok: false, code: -32602, message }
+}
+
+/** Returns undefined when the input is malformed. */
+function parseMatcher(input: unknown, pattern: RegExp): Matcher | undefined {
+  if (input === undefined || input === null) return null
+  const values: readonly unknown[] = Array.isArray(input) ? input : [input]
+  const accepted = new Set<string>()
+  let wildcard = values.length === 0
+  for (const value of values) {
+    if (value === null && pattern === WORD) wildcard = true
+    else if (typeof value === "string" && pattern.test(value)) accepted.add(value.toLowerCase())
+    else return undefined
+  }
+  return wildcard ? null : accepted
+}
+
+function parseTopics(input: unknown): readonly Matcher[] | undefined {
+  if (input === undefined || input === null) return []
+  if (!Array.isArray(input) || input.length > 4) return undefined
+  const matchers: Matcher[] = []
+  for (const position of input) {
+    const matcher = parseMatcher(position, WORD)
+    if (matcher === undefined) return undefined
+    matchers.push(matcher)
+  }
+  return matchers
+}
+
+/** Returns -1n when the selector is malformed. Future numbers are preserved. */
+function resolveBlock(selector: unknown, head: bigint): bigint {
+  if (HEAD_TAGS.includes(selector)) return head
+  if (selector === "earliest") return 0n
+  return parseHexToBigInt(selector, -1n)
+}
+
+function matchesTopics(topics: readonly string[], matchers: readonly Matcher[]): boolean {
+  if (matchers.length > topics.length) return false
+  return matchers.every((matcher, i) => matcher === null || matcher.has(topics[i].toLowerCase()))
+}
+
+export function queryLogs(
+  logs: readonly LogObject[],
+  blocks: readonly { readonly hash: string }[],
+  input: unknown,
+): LogQueryResult {
+  const filter = input ?? {}
+  if (!isRecord(filter)) return invalid("Invalid log filter")
+  const addresses = parseMatcher(filter["address"], ADDRESS)
+  if (addresses === undefined) return invalid("Invalid address filter")
+  const topics = parseTopics(filter["topics"])
+  if (topics === undefined) return invalid("Invalid topics filter")
+
+  const matches = (entry: LogObject) =>
+    (addresses === null || addresses.has(entry.address.toLowerCase())) && matchesTopics(entry.topics, topics)
+
+  const blockHash = filter["blockHash"] ?? null
+  const fromBlock = filter["fromBlock"] ?? null
+  const toBlock = filter["toBlock"] ?? null
+  if (blockHash !== null) {
+    if (fromBlock !== null || toBlock !== null) {
+      return invalid("Cannot combine blockHash with fromBlock or toBlock")
+    }
+    if (typeof blockHash !== "string" || !WORD.test(blockHash)) return invalid("Invalid blockHash")
+    const hash = blockHash.toLowerCase()
+    if (!blocks.some((block) => block.hash.toLowerCase() === hash)) {
+      return { ok: false, code: -32000, message: "Unknown block" }
+    }
+    return { ok: true, logs: logs.filter((e) => e.blockHash.toLowerCase() === hash && matches(e)) }
+  }
+
+  const head = safeBigInt(blocks.length - 1)
+  const from = resolveBlock(fromBlock, head)
+  const to = resolveBlock(toBlock, head)
+  if (from < 0n || to < 0n) return invalid("Invalid block range")
+  const last = to < head ? to : head
+  return {
+    ok: true,
+    logs: logs.filter((entry) => {
+      const number = parseHexToBigInt(entry.blockNumber, -1n)
+      return number >= from && number <= last && matches(entry)
+    }),
+  }
+}

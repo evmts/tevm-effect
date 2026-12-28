@@ -5,6 +5,7 @@
 
 import { HttpRouter, HttpServerRequest, HttpServerResponse } from "effect/http"
 import { parseJson, stringifyJson } from "../hex.vibe"
+import { readRequest } from "../services/request.vibe"
 import { Transport } from "../services/transport.vibe"
 
 export interface JsonRpcHttpServerOptions {
@@ -20,6 +21,25 @@ export interface JsonRpcHttpServerOptions {
 
 const DEFAULT_MAX_BODY_SIZE = 8_388_608
 const INTERNAL_ERROR_PAYLOAD = `{"jsonrpc":"2.0","id":null,"error":{"code":-32603,"message":"Internal error"}}`
+
+/** A failed transport cannot supply replies. Do not invent replies to notifications. */
+function failedDispatch(input: unknown, code: number) {
+  const error = { code, message: "Internal error" }
+  const unknownId = { jsonrpc: "2.0", id: null, error }
+  if (!Array.isArray(input)) {
+    const request = readRequest(input)
+    if (request === undefined) return unknownId
+    return request.id === undefined ? null : { jsonrpc: "2.0", id: request.id, error }
+  }
+  if (input.length === 0) return unknownId
+  const replies: unknown[] = []
+  for (const item of input) {
+    const request = readRequest(item)
+    if (request === undefined) replies.push(unknownId)
+    else if (request.id !== undefined) replies.push({ jsonrpc: "2.0", id: request.id, error })
+  }
+  return replies.length === 0 ? null : replies
+}
 
 function withCorsHeaders(response: HttpServerResponse.HttpServerResponse, cors: boolean) {
   if (!cors) return response
@@ -69,14 +89,11 @@ export function makeJsonRpcHttpRouter(options: JsonRpcHttpServerOptions = {}) {
     }
 
     const rawResponse = (transport.rpc(bodyText)) catch effect (err) => {
-      const errorPayload = stringifyJson({
-        jsonrpc: "2.0",
-        id: null,
-        error: {
-          code: err.code ?? -32603,
-          message: err.message,
-        },
-      }) catch () => INTERNAL_ERROR_PAYLOAD
+      const input = (parseJson(bodyText)) catch () => null
+      const code = typeof err.code === "number" && Number.isSafeInteger(err.code) ? err.code : -32603
+      const failure = failedDispatch(input, code)
+      if (failure === null) return null
+      const errorPayload = stringifyJson(failure) catch () => INTERNAL_ERROR_PAYLOAD
       return errorPayload
     }
 

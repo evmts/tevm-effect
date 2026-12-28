@@ -1,0 +1,58 @@
+import { assert, describe, it } from "@effect/vitest"
+import {
+  createAccessList,
+  estimateGas,
+  ethCall,
+  formatTransactionRequest,
+  sendTransaction,
+  signTransaction,
+  testTransport,
+  type TransactionRequest,
+} from "../index.vibe"
+
+describe("EIP-7702 transaction request encoding", () => {
+  it.effect("forwards each signed authorization in order across transaction RPCs", effect () => {
+    const address = "0x000000000000000000000000000000000000cafe" as const
+    const tx: TransactionRequest = {
+      type: 4,
+      authorizationList: [
+        { chainId: 0n, address, nonce: 0, yParity: 0, r: "0x1", s: "0x2" },
+        { chainId: 31337, address, nonce: 12n, yParity: "0x1", r: 3n, s: 4n },
+      ],
+    }
+    const methods: string[] = []
+    const requests: unknown[] = []
+    const mock = testTransport(effect (method, params) => {
+      methods.push(method)
+      requests.push(params[0])
+      return "0x1"
+    })
+    provide mock {
+      try ethCall(tx)
+      try estimateGas(tx)
+      try createAccessList(tx)
+      try signTransaction(tx)
+      try sendTransaction(tx)
+    }
+    try Effect.try(() => {
+      assert.deepStrictEqual(methods, [
+        "eth_call",
+        "eth_estimateGas",
+        "eth_createAccessList",
+        "eth_signTransaction",
+        "eth_sendTransaction",
+      ])
+      for (const request of requests) {
+        assert.deepStrictEqual(request, {
+          type: "0x4",
+          authorizationList: [
+            { chainId: "0x0", address, nonce: "0x0", yParity: "0x0", r: "0x1", s: "0x2" },
+            { chainId: "0x7a69", address, nonce: "0xc", yParity: "0x1", r: "0x3", s: "0x4" },
+          ],
+        })
+      }
+      assert.deepStrictEqual(formatTransactionRequest({ authorizationList: [] }), { authorizationList: [] })
+      assert.deepStrictEqual(formatTransactionRequest({}), {})
+    })
+  })
+})

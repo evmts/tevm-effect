@@ -124,6 +124,53 @@ describe("@tevm/effect/replay (WASM Async Fork Replay Engine)", () => {
     }
   })
 
+  it.effect("fails instead of guessing a chain or a block hash the upstream did not supply", effect () => {
+    // PUSH1 0xff BLOCKHASH PUSH0 MSTORE PUSH1 0x20 PUSH0 RETURN
+    const blockHashCode = "0x60ff405f5260205ff3"
+    const upstream = (chainId: unknown, timestamp: unknown = "0x6af4955b") =>
+      ReplayRpcLayer({
+        effect request<T = unknown>(method: string, params?: ReadonlyArray<unknown>): T!unknown {
+          if (method === "eth_chainId") return chainId as T
+          if (method === "eth_getBlockByNumber") {
+            if (params?.[0] !== "0x100") return null as T
+            return {
+              number: "0x100",
+              hash: `0x${"".padStart(64, "11")}`,
+              timestamp,
+              gasLimit: "0x1c9c380",
+              miner: "0x4200000000000000000000000000000000000011",
+              mixHash: `0x${"".padStart(64, "22")}`,
+              baseFeePerGas: "0x100",
+              transactions: [],
+            } as T
+          }
+          if (method === "eth_getBalance") return "0xde0b6b3a7640000" as T
+          if (method === "eth_getTransactionCount") return "0x1" as T
+          if (method === "eth_getCode") {
+            return (String(params?.[0]).toLowerCase() === CONTRACT ? blockHashCode : "0x") as T
+          }
+          throw new UnexpectedRpcMethod({ method })
+        },
+      })
+    const engine = wasmCallEngine(WasmSource.Bytes({ bytes: wasmBytes }))
+    const call = { blockNumber: 256n, from: CALLER, to: CONTRACT, data: "0x" } as const
+
+    provide Layer.mergeAll(engine, upstream("1"), ReplayMeterLive) {
+      const message = forkSimulate(call) catch (e) => "message" in e ? e.message : undefined
+      try Effect.try(() => assert.strictEqual(message, "Malformed eth_chainId result"))
+    }
+    for (const timestamp of ["1700000000", null]) {
+      provide Layer.mergeAll(engine, upstream("0x1", timestamp), ReplayMeterLive) {
+        const message = forkSimulate(call) catch (e) => "message" in e ? e.message : undefined
+        try Effect.try(() => assert.strictEqual(message, "Malformed block timestamp"))
+      }
+    }
+    provide Layer.mergeAll(engine, upstream("0x2105"), ReplayMeterLive) {
+      const message = forkSimulate(call) catch (e) => "message" in e ? e.message : undefined
+      try Effect.try(() => assert.strictEqual(message, "Missing block 255 for BLOCKHASH"))
+    }
+  })
+
   it.effect("forkTraceTransaction replays OP Stack 0x7e deposit + target call with callTracer", effect () => {
     const txHash = `0x${"".padStart(64, "aa")}`
     const depositHash = `0x${"".padStart(64, "dd")}`
@@ -372,6 +419,39 @@ describe("@tevm/effect/replay algebraic & fuzz invariants", () => {
       return typeof decoded.ok === "boolean"
     },
   )
+
+  it("runs each Ethereum block and Base Sepolia upgrade under the rules of its own time", () => {
+    // Timestamps of the first block of each fork on chain 1, and of two last blocks before a fork.
+    const ethereum: ReadonlyArray<readonly [bigint, string]> = [
+      [1618481222n, "istanbul"],
+      [1618481223n, "berlin"],
+      [1628166822n, "london"],
+      [1663224179n, "merge"],
+      [1681338443n, "merge"],
+      [1681338455n, "shanghai"],
+      [1710338135n, "cancun"],
+      [1746612311n, "prague"],
+      [1764798539n, "prague"],
+      [1764798551n, "osaka"],
+    ]
+    for (const [timestamp, fork] of ethereum) {
+      assert.strictEqual(replayRulesAt(chainConfigForId(1n), timestamp).evmFork, fork)
+    }
+    // docs.base.org: Jovian, Azul, Beryl, Cobalt and Denim are live on Base Sepolia.
+    const sepolia: ReadonlyArray<readonly [bigint, string, number]> = [
+      [1763568000n, "isthmus", 0],
+      [1763568001n, "jovian", 0],
+      [1776708000n, "azul", 0],
+      [1781805600n, "beryl", 1],
+      [1790186400n, "cobalt", 2],
+      [1792605600n, "denim", 3],
+    ]
+    for (const [timestamp, fork, b20Version] of sepolia) {
+      const rules = replayRulesAt(BASE_SEPOLIA_REPLAY, timestamp)
+      assert.deepStrictEqual([rules.opFork, rules.b20Version], [fork, b20Version])
+    }
+    assert.strictEqual(replayRulesAt(chainConfigForId(999_999n), 0n).evmFork, "osaka")
+  })
 
   it("guards Base B20 and Cobalt precompiles by version and resolves known chain configs", () => {
     assert.strictEqual(chainConfigForId(8453n).name, "Base")

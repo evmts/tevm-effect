@@ -61,6 +61,16 @@ export function formatTransactionRequest(tx: TransactionRequest): Record<string,
   if (tx.chainId !== undefined) out["chainId"] = toQuantityHex(tx.chainId)
   if (tx.type !== undefined) out["type"] = toQuantityHex(tx.type)
   if (tx.accessList !== undefined) out["accessList"] = tx.accessList
+  if (tx.authorizationList !== undefined) {
+    out["authorizationList"] = tx.authorizationList.map((entry) => ({
+      chainId: toQuantityHex(entry.chainId),
+      address: entry.address,
+      nonce: toQuantityHex(entry.nonce),
+      yParity: toQuantityHex(entry.yParity),
+      r: toQuantityHex(entry.r),
+      s: toQuantityHex(entry.s),
+    }))
+  }
   if (tx.blobVersionedHashes !== undefined) out["blobVersionedHashes"] = tx.blobVersionedHashes
   return out
 }
@@ -89,7 +99,7 @@ export function utf8ToHex(text: string): Hex {
   return out as Hex
 }
 
-/** Decode 0x-prefixed Hex into UTF-8 string using platform-agnostic TextDecoder. */
+/** Decode a UTF-8 payload, preserving a leading U+FEFF as part of the string. */
 export effect function hexToUtf8(hex: Hex): string!CodecError {
   const body = hex.startsWith("0x") ? hex.slice(2) : hex
   if (body.length % 2 !== 0 || !/^[0-9a-fA-F]*$/.test(body)) {
@@ -103,7 +113,7 @@ export effect function hexToUtf8(hex: Hex): string!CodecError {
     bytes[i] = Number.parseInt(body.slice(i * 2, i * 2 + 2), 16)
   }
   return try Effect.try({
-    try: () => new TextDecoder("utf-8", { fatal: true }).decode(bytes),
+    try: () => new TextDecoder("utf-8", { fatal: true, ignoreBOM: true }).decode(bytes),
     catch: (cause) =>
       new CodecError({
         operation: "hexToUtf8",
@@ -127,7 +137,7 @@ export effect function parseJson(raw: string): unknown!JsonRpcParseError {
 
 /** Safely serialize a value to JSON inside Effect, failing with CodecError. */
 export effect function stringifyJson(value: unknown): string!CodecError {
-  return try Effect.try({
+  const json = try Effect.try({
     try: () => JSON.stringify(value),
     catch: (cause) =>
       new CodecError({
@@ -136,4 +146,11 @@ export effect function stringifyJson(value: unknown): string!CodecError {
         cause,
       }),
   })
+  if (json === undefined) {
+    throw new CodecError({
+      operation: "stringifyJson",
+      message: "Value has no JSON representation",
+    })
+  }
+  return json
 }

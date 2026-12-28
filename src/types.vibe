@@ -98,6 +98,16 @@ export interface AccessListEntry {
   readonly storageKeys: readonly Bytes32[]
 }
 
+/** Signed EIP-7702 authorization supplied by the caller. */
+export interface AuthorizationListEntry {
+  readonly chainId: QuantityHex | bigint | number
+  readonly address: Address
+  readonly nonce: QuantityHex | bigint | number
+  readonly yParity: QuantityHex | bigint | number
+  readonly r: QuantityHex | bigint
+  readonly s: QuantityHex | bigint
+}
+
 export interface TransactionRequest {
   readonly from?: Address
   readonly to?: Address | null
@@ -113,6 +123,7 @@ export interface TransactionRequest {
   readonly chainId?: QuantityHex | bigint | number
   readonly type?: QuantityHex | number
   readonly accessList?: readonly AccessListEntry[]
+  readonly authorizationList?: readonly AuthorizationListEntry[]
   readonly blobVersionedHashes?: readonly Hash32[]
 }
 

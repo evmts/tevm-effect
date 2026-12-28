@@ -1,8 +1,8 @@
 // Installs one packed @tevm/effect tarball into an empty project with the
 // published peers, then proves a consumer can use it: every code entry point
-// imports, the WASM asset resolves, and the skill examples print what their
-// `// =>` comments say. The release workflow runs this on the exact archive it
-// publishes.
+// imports, TypeScript checks action types, the WASM asset resolves, and the
+// skill examples print what their `// =>` comments say. The release workflow
+// runs this on the exact archive it publishes.
 //
 // Usage: node scripts/release-smoke.mjs path/to/tevm-effect-X.Y.Z.tgz
 import assert from "node:assert/strict"
@@ -21,6 +21,7 @@ assert.equal(basename(tarball), `tevm-effect-${manifest.version}.tgz`, "tarball 
 
 // Peers pinned to the published versions this release was built against.
 const peers = ["effect@4.2.1", "@effect/platform-node@4.2.1", "@evmts/zevm@0.2.0", "@tevm/voltaire@0.7.0"]
+const compiler = "typescript@5.9.3"
 const project = mkdtempSync(join(tmpdir(), "tevm-effect-consumer-"))
 const plainEnv = Object.fromEntries(
   Object.entries({ ...process.env, FORCE_COLOR: "0" }).filter(([key]) => key !== "NO_COLOR" && key !== "NODE_DISABLE_COLORS"),
@@ -28,7 +29,7 @@ const plainEnv = Object.fromEntries(
 
 try {
   writeFileSync(join(project, "package.json"), JSON.stringify({ name: "consumer", private: true, type: "module" }))
-  execFileSync("npm", ["install", "--no-audit", "--no-fund", "--ignore-scripts=false", tarball, ...peers], {
+  execFileSync("npm", ["install", "--no-audit", "--no-fund", "--ignore-scripts=false", tarball, ...peers, compiler], {
     cwd: project,
     stdio: "inherit",
   })
@@ -36,6 +37,16 @@ try {
   const installed = JSON.parse(readFileSync(join(project, "node_modules/@tevm/effect/package.json"), "utf8"))
   assert.equal(installed.name, "@tevm/effect")
   assert.equal(installed.version, manifest.version)
+
+  copyFileSync(join(root, "scripts/release-consumer.ts"), join(project, "consumer.ts"))
+  const tsc = join(project, "node_modules/typescript/bin/tsc")
+  const options = ["--noEmit", "--strict", "--target", "ES2022", "--module", "NodeNext"]
+  execFileSync(process.execPath, [tsc, ...options, "consumer.ts"], {
+    cwd: project,
+    stdio: "inherit",
+    env: plainEnv,
+  })
+  console.log("TypeScript verified block and transaction declarations")
 
   const entries = Object.keys(installed.exports).filter((key) => key !== "./package.json" && !key.endsWith(".wasm"))
   const probe = [

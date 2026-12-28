@@ -2,8 +2,8 @@
 // Every action depends solely on the injected `Transport` service.
 
 import { TransportError } from "../errors.vibe"
-import { toQuantityHex } from "../hex.vibe"
 import { Transport } from "../services/transport.vibe"
+import { quantityParam } from "./quantity.vibe"
 import type { Hash32, Hex } from "../types.vibe"
 
 export interface ForkchoiceStateV1 {
@@ -62,10 +62,9 @@ export effect function engineForkchoiceUpdated(
   payloadAttributes?: Readonly<Record<string, unknown>> | null,
 ): ForkchoiceUpdatedResult!TransportError!Transport {
   const transport = try Transport
-  const params: unknown[] = payloadAttributes === undefined ? [forkchoiceState] : [forkchoiceState, payloadAttributes]
   return try transport.request<ForkchoiceUpdatedResult>(
     `engine_forkchoiceUpdated${version}`,
-    params,
+    [forkchoiceState, payloadAttributes ?? null],
   )
 }
 
@@ -77,10 +76,10 @@ export effect function engineNewPayload(
   executionRequests?: readonly Hex[],
 ): PayloadStatusV1!TransportError!Transport {
   const transport = try Transport
-  const params: unknown[] = [executionPayload]
-  if (expectedBlobVersionedHashes !== undefined) params.push(expectedBlobVersionedHashes)
-  if (parentBeaconBlockRoot !== undefined) params.push(parentBeaconBlockRoot)
-  if (executionRequests !== undefined) params.push(executionRequests)
+  // Only trailing arguments can be omitted. Preserve positions when an earlier field is absent.
+  const optional = [expectedBlobVersionedHashes, parentBeaconBlockRoot, executionRequests]
+  while (optional.length > 0 && optional.at(-1) === undefined) optional.pop()
+  const params = [executionPayload, ...optional.map((value) => value ?? null)]
   return try transport.request<PayloadStatusV1>(`engine_newPayload${version}`, params)
 }
 
@@ -113,7 +112,10 @@ export effect function engineGetPayloadBodiesByRange(
   const transport = try Transport
   return try transport.request<readonly (Readonly<Record<string, unknown>> | null)[]>(
     `engine_getPayloadBodiesByRange${version}`,
-    [toQuantityHex(startBlockNumber), toQuantityHex(count)],
+    [
+      try quantityParam(`engine_getPayloadBodiesByRange${version}`, startBlockNumber),
+      try quantityParam(`engine_getPayloadBodiesByRange${version}`, count),
+    ],
   )
 }
 

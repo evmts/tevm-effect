@@ -1,0 +1,306 @@
+import { assert, describe, it } from "@effect/vitest"
+import { TestClock } from "effect/testing"
+import {
+  AbiCodec,
+  AbiCodecZevm,
+  engineForkchoiceUpdated,
+  engineNewPayload,
+  Evm,
+  getBlockByNumber,
+  getTransactionByHash,
+  type LogObject,
+  makeCommonLayer,
+  sendTransaction,
+  Signer,
+  SignerImpersonated,
+  SignerManagedAccount,
+  stringifyJson,
+  testTransport,
+  tevmDumpStateDecoded,
+  tevmMine,
+  tevmRevert,
+  tevmSetStorageAt,
+  tevmSnapshot,
+  TevmCoreLive,
+  Transport,
+  utf8ToHex,
+  ZevmBackendFromTransport,
+} from "../index.vibe"
+import { DEFAULT_DEV_ACCOUNTS, ZevmBackendMemory } from "../testing/index.vibe"
+
+describe("JSON-RPC boundary contracts", () => {
+  it.effect("hashes each event signature once however many logs it decodes", effect () => {
+    const hashed: unknown[] = []
+    const topic = (n: number) => `0x${String(n).padStart(64, "0")}` as const
+    const mock = testTransport(effect (_method, params) => {
+      hashed.push(params?.[0])
+      return topic(hashed.length)
+    })
+    provide Layer.provide(AbiCodecZevm, mock) {
+      const codec = try AbiCodec
+      const abi = ["Opened", "Closed"].map((name) => ({ type: "event", name, inputs: [] }))
+      const log: LogObject = {
+        address: DEFAULT_DEV_ACCOUNTS[0],
+        topics: [topic(2)],
+        data: "0x",
+        blockHash: topic(0),
+        blockNumber: "0x0",
+        transactionHash: topic(0),
+        transactionIndex: "0x0",
+        logIndex: "0x0",
+        removed: false,
+      }
+      const names: string[] = []
+      for (let i = 0; i < 3; i++) names.push((try codec.decodeEventLog(abi, log)).eventName)
+      try Effect.try(() => {
+        assert.deepStrictEqual(names, ["Closed", "Closed", "Closed"])
+        assert.deepStrictEqual(hashed, [utf8ToHex("Opened()"), utf8ToHex("Closed()")])
+      })
+    }
+  })
+
+  it.effect("rejects a different managed sender before dispatching a sign or send request", effect () => {
+    const calls: string[] = []
+    const mock = testTransport(effect (method) => {
+      calls.push(method)
+      return method === "eth_accounts" ? DEFAULT_DEV_ACCOUNTS : "0xab"
+    })
+    provide Layer.provide(SignerManagedAccount(0), mock) {
+      const signer = try Signer
+      const wrong = { from: DEFAULT_DEV_ACCOUNTS[1] }
+      const sign = signer.signTransaction(wrong) catch (err) => err._tag
+      const send = signer.sendTransaction(wrong) catch (err) => err._tag
+      try Effect.try(() => {
+        assert.strictEqual(sign, "TransportError")
+        assert.strictEqual(send, "TransportError")
+        assert.deepStrictEqual(calls, ["eth_accounts"])
+      })
+      try signer.signTransaction({ from: signer.address })
+      try signer.sendTransaction({})
+      try Effect.try(() =>
+        assert.deepStrictEqual(calls, ["eth_accounts", "eth_signTransaction", "eth_sendTransaction"])
+      )
+    }
+  })
+
+  it.effect("does not return head-only account fields for a historical or unknown block", effect () => {
+    const stack = Layer.provideMerge(TevmCoreLive, Layer.merge(makeCommonLayer(), ZevmBackendMemory))
+    const address = DEFAULT_DEV_ACCOUNTS[0]
+    provide stack {
+      const transport = try Transport
+      try tevmMine({ blocks: 1 })
+      for (const method of ["eth_getTransactionCount", "eth_getCode", "eth_getStorageAt"]) {
+        const args = method === "eth_getStorageAt" ? [address, "0x0"] : [address]
+        for (const block of ["earliest", "0x0", "0x2"]) {
+          const result = transport.request(method, [...args, block]) catch (err) => err._tag
+          try Effect.try(() => assert.strictEqual(result, "TransportError"))
+        }
+        const head = try transport.request(method, [...args, "0x1"])
+        const latest = try transport.request(method, [...args, "latest"])
+        try Effect.try(() => assert.strictEqual(head, latest))
+      }
+      const historical = try transport.request("eth_getBalance", [address, "0x0"])
+      try Effect.try(() => assert.notStrictEqual(historical, "0x0"))
+    }
+  })
+
+  it.effect("rejects a malformed state import without changing any existing account", effect () => {
+    const stack = Layer.provideMerge(TevmCoreLive, Layer.merge(makeCommonLayer(), ZevmBackendMemory))
+    const [first, second] = DEFAULT_DEV_ACCOUNTS
+    const account = { balance: "0x0", nonce: "0x1", code: "0x", storage: {} }
+    provide stack {
+      const transport = try Transport
+      const before = try transport.request("zevm_dumpState")
+      const malformed = [
+        null,
+        { ...account, balance: "not-hex" },
+        { ...account, nonce: "0Xf" },
+        { ...account, code: "0xab0" },
+        { ...account, storage: null },
+        { ...account, storage: { "0x0": "0x1" } },
+      ]
+      for (const invalid of malformed) {
+        const blob = try stringifyJson({ version: 1, accounts: { [first]: account, [second]: invalid } })
+        const status = transport.request("zevm_loadState", [utf8ToHex(blob)]) catch (err) => err._tag
+        const after = try transport.request("zevm_dumpState")
+        try Effect.try(() => {
+          assert.strictEqual(status, "TransportError")
+          assert.strictEqual(after, before)
+        })
+      }
+    }
+  })
+
+  it.effect("reports pending transactions by hash until mined or dropped", effect () => {
+    const common = makeCommonLayer({ mining: { mode: "manual" } })
+    const stack = Layer.provideMerge(TevmCoreLive, Layer.merge(common, ZevmBackendMemory))
+    const [from, to] = DEFAULT_DEV_ACCOUNTS
+    provide stack {
+      const transport = try Transport
+      const first = try sendTransaction({ from, to, value: 1n })
+      const second = try sendTransaction({ from, to, value: 1n })
+      const pending = try getTransactionByHash(second)
+      const count = try transport.request("eth_getTransactionCount", [from, "pending"])
+      const receipt = try transport.request("eth_getTransactionReceipt", [second])
+      try Effect.try(() => {
+        assert.notStrictEqual(first, second)
+        assert.strictEqual(pending?.blockNumber, null)
+        assert.strictEqual(pending?.transactionIndex, null)
+        assert.strictEqual(pending?.nonce, "0x1")
+        assert.strictEqual(count, "0x2")
+        assert.strictEqual(receipt, null)
+      })
+      try tevmMine()
+      const mined = try getTransactionByHash(second)
+      const dropped = try sendTransaction({ from, to, value: 1n })
+      try transport.request("zevm_dropAllTransactions")
+      const missing = try getTransactionByHash(dropped)
+      try Effect.try(() => {
+        assert.strictEqual(mined?.blockNumber, "0x1")
+        assert.strictEqual(mined?.transactionIndex, "0x1")
+        assert.strictEqual(missing, null)
+      })
+    }
+  })
+
+  it.effect("applies the configured block gas limit before mining", effect () => {
+    const common = makeCommonLayer({ blockGasLimit: 12_345_678n, mining: { mode: "manual" } })
+    const stack = Layer.provideMerge(TevmCoreLive, Layer.merge(common, ZevmBackendMemory))
+    provide stack {
+      try tevmMine({ blocks: 1 })
+      const block = try getBlockByNumber()
+      try Effect.try(() => assert.strictEqual(block?.gasLimit, "0xbc614e"))
+    }
+  })
+
+  it.effect("watchBlocks yields the blocks that replace reverted ones", effect () => {
+    const stack = Layer.provideMerge(TevmCoreLive, Layer.merge(makeCommonLayer(), ZevmBackendMemory))
+    provide stack {
+      const evm = try Evm
+      const heights: string[] = []
+      const id = try tevmSnapshot()
+      const watcher = fork Stream.runForEach(evm.watchBlocks("1 millis"), effect (block) => {
+        heights.push(block.number)
+      })
+      try TestClock.adjust(0)
+      try tevmMine({ blocks: 2 })
+      try TestClock.adjust("1 millis")
+      try tevmRevert(id)
+      try TestClock.adjust("1 millis")
+      try tevmMine({ blocks: 1 })
+      try TestClock.adjust("1 millis")
+      try Fiber.interrupt(watcher)
+      try Effect.try(() => assert.deepStrictEqual(heights, ["0x1", "0x2", "0x1"]))
+    }
+  })
+
+  it.effect("refuses storage words and state dumps that a later load would reject", effect () => {
+    const stack = Layer.provideMerge(TevmCoreLive, Layer.merge(makeCommonLayer(), ZevmBackendMemory))
+    provide stack {
+      const word = tevmSetStorageAt(DEFAULT_DEV_ACCOUNTS[0], "0x0", "0x1") catch (err) => err._tag
+      try Effect.try(() => assert.strictEqual(word, "TransportError"))
+    }
+    for (const dump of ["{}", "[]", "{\"accounts\":[]}"]) {
+      provide testTransport(effect () => utf8ToHex(dump)) {
+        const tag = tevmDumpStateDecoded() catch (err) => err._tag
+        try Effect.try(() => assert.strictEqual(tag, "CodecError"))
+      }
+    }
+  })
+
+  it.effect("rejects a sender other than the impersonated account before sending", effect () => {
+    const calls: string[] = []
+    const mock = testTransport(effect (method) => {
+      calls.push(method)
+      return true
+    })
+    provide Layer.provide(SignerImpersonated(DEFAULT_DEV_ACCOUNTS[0]), mock) {
+      const signer = try Signer
+      const tag = signer.sendTransaction({ from: DEFAULT_DEV_ACCOUNTS[1] }) catch (err) => err._tag
+      try Effect.try(() => {
+        assert.strictEqual(tag, "TransportError")
+        assert.strictEqual(calls.includes("eth_sendTransaction"), false)
+      })
+    }
+  })
+
+  for (const invalidAt of [1, 2]) {
+    it.effect("watchBlocks rejects a malformed head on poll " + invalidAt, effect () => {
+      let polls = 0
+      const transport = testTransport(effect (method) => {
+        if (method === "eth_blockNumber") return ++polls === invalidAt ? "not-a-height" : "0x0"
+        return true
+      })
+      const backend = Layer.provide(ZevmBackendFromTransport, transport)
+      const stack = Layer.provideMerge(TevmCoreLive, Layer.merge(makeCommonLayer(), backend))
+      provide stack {
+        const evm = try Evm
+        const errors: string[] = []
+        const watch = effect {
+          const tag = Stream.runDrain(evm.watchBlocks("1 millis")) catch (err) => err._tag
+          if (tag !== undefined) errors.push(tag)
+        }
+        const fiber = fork watch
+        try TestClock.adjust("3 millis")
+        try Fiber.interrupt(fiber)
+        try Effect.try(() => assert.deepStrictEqual(errors, ["JsonRpcParseError"]))
+      }
+    })
+  }
+
+  it.effect("preserves Engine API argument slots when optional payload fields are omitted", effect () => {
+    const calls: Array<readonly unknown[]> = []
+    const transport = testTransport(effect (_method, params) => {
+      calls.push(params)
+      return null
+    })
+    const hash = "0x0000000000000000000000000000000000000000000000000000000000000000" as const
+    const state = { headBlockHash: hash, safeBlockHash: hash, finalizedBlockHash: hash }
+    provide transport {
+      try engineForkchoiceUpdated("V3", state)
+      try engineForkchoiceUpdated("V3", state, { timestamp: "0x1" })
+      try engineNewPayload("V1", {})
+      try engineNewPayload("V3", {}, undefined, hash)
+      try engineNewPayload("V4", {}, [], undefined, ["0xab"])
+      try engineNewPayload("V4", {}, [], hash, [])
+      try Effect.try(() => assert.deepStrictEqual(calls, [
+        [state, null],
+        [state, { timestamp: "0x1" }],
+        [{}],
+        [{}, null, hash],
+        [{}, [], null, ["0xab"]],
+        [{}, [], hash, []],
+      ]))
+    }
+  })
+
+  it.effect("testTransport executes batches in order and only replies to calls carrying an id", effect () => {
+    const methods: string[] = []
+    const mock = testTransport(effect (method, params) => {
+      methods.push(method)
+      return params[0] ?? null
+    })
+    const notify = { jsonrpc: "2.0", method: "tick" }
+    provide mock {
+      const transport = try Transport
+      const batch = try stringifyJson([
+        { jsonrpc: "2.0", id: "a", method: "read", params: [false] },
+        notify,
+        { jsonrpc: "2.0", id: 0, method: "zero", params: [0] },
+        { jsonrpc: "2.0", id: null, method: "empty" },
+      ])
+      const replies = try transport.rpc(batch)
+      const notifications = try stringifyJson([notify, notify])
+      const silent = try transport.rpc(notifications)
+      try Effect.try(() => {
+        assert.deepStrictEqual(methods, ["read", "tick", "zero", "empty", "tick", "tick"])
+        assert.deepStrictEqual(JSON.parse(replies ?? "null"), [
+          { jsonrpc: "2.0", id: "a", result: false },
+          { jsonrpc: "2.0", id: 0, result: 0 },
+          { jsonrpc: "2.0", id: null, result: null },
+        ])
+        assert.strictEqual(silent, null)
+      })
+    }
+  })
+})

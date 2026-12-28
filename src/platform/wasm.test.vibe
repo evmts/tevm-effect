@@ -1,5 +1,5 @@
 import { assert, describe, it } from "@effect/vitest"
-import { ZevmBackend } from "../index.vibe"
+import { type NativeNodeConfig, ZevmBackend } from "../index.vibe"
 import { ZevmBackendWasm } from "./wasm.vibe"
 
 // Minimal valid empty WebAssembly module: magic (\0asm) + version 1
@@ -15,6 +15,31 @@ describe("@tevm/effect/platform/wasm (ZevmBackendWasm)", () => {
     const badBytes = new Uint8Array([0xde, 0xad, 0xbe, 0xef])
     const tag = Effect.provide(ZevmBackend, ZevmBackendWasm({ bytes: badBytes })) catch (e) => e._tag
     try Effect.try(() => assert.strictEqual(tag, "ZevmBindingError"))
+  })
+
+  it.effect("rejects each native full-client setting before instantiating the reactor", effect () => {
+    const configs: readonly NativeNodeConfig[] = [
+      { datadir: "/data" },
+      { storageEngine: "flat_lsm" },
+      { cacheMb: 0 },
+      { historyRetention: 0 },
+      { era1Dir: "/era1" },
+      { genesisAllocPath: "/alloc.json" },
+      { allowEngineMethods: false },
+    ]
+    provide ZevmBackendWasm({ bytes: EMPTY_WASM_MODULE_BYTES }) {
+      const backend = try ZevmBackend
+      for (const config of configs) {
+        const result = Effect.as(backend.createNode(config), "ok") catch (e) => `${e._tag}:${e.reason}`
+        const field = Object.keys(config)[0]
+        try Effect.try(() =>
+          assert.strictEqual(
+            result,
+            `ZevmBindingError:Full-client option ${field} is not supported on the WebAssembly backend`,
+          )
+        )
+      }
+    }
   })
 
   it.effect("validates metadata, rejects unsupported light client, and rejects modules missing reactor exports", effect () => {
@@ -50,7 +75,8 @@ describe("@tevm/effect/platform/wasm (ZevmBackendWasm)", () => {
       })
 
       // Empty WASM module lacks zevm reactor exports -> rejected by isZevmWasmExports guard
-      const missingRes = Effect.as(backend.createNode({ chainId: 31337 }), "ok") catch (e) => `${e._tag}:${e.reason}`
+      const config = { chainId: 31337, hardfork: "osaka", cacheMb: undefined }
+      const missingRes = Effect.as(backend.createNode(config), "ok") catch (e) => `${e._tag}:${e.reason}`
       try Effect.try(() => {
         assert.strictEqual(missingRes.startsWith("ZevmBindingError:"), true)
         assert.strictEqual(missingRes.includes("missing required reactor exports"), true)

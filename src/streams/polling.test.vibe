@@ -1,0 +1,91 @@
+import { assert, describe, it } from "@effect/vitest"
+import { TestClock } from "effect/testing"
+import {
+  AnvilCommon,
+  blockStream,
+  Evm,
+  logStream,
+  SubscriptionManager,
+  SubscriptionManagerLive,
+  testTransport,
+  tevmMine,
+  TevmCoreLive,
+  withBlockPollInterval,
+} from "../index.vibe"
+import { ZevmBackendMemory } from "../testing/index.vibe"
+
+const MemoryTevm = Layer.provideMerge(TevmCoreLive, Layer.merge(AnvilCommon, ZevmBackendMemory))
+
+describe("block polling cadence", () => {
+  for (
+    const { name, ambient, explicit, streamMs, subscriptionMs } of [
+      { name: "existing defaults", ambient: undefined, explicit: undefined, streamMs: 100, subscriptionMs: 50 },
+      { name: "ambient only", ambient: 12, explicit: undefined, streamMs: 12, subscriptionMs: 12 },
+      { name: "provided reference default", ambient: 50, explicit: undefined, streamMs: 50, subscriptionMs: 50 },
+      { name: "longer explicit interval", ambient: 12, explicit: 30, streamMs: 30, subscriptionMs: 30 },
+      { name: "shorter explicit interval", ambient: 30, explicit: 12, streamMs: 12, subscriptionMs: 12 },
+    ]
+  ) {
+    const cadence = ambient === undefined ? Layer.empty : withBlockPollInterval(ambient)
+    it.effect("block and log streams use " + name, effect () => {
+      let polls = 0
+      const transport = testTransport(effect (method) => {
+        if (method === "eth_blockNumber") polls++
+        return method === "eth_getLogs" ? [] : "0x0"
+      })
+      const blocks = blockStream({ pollInterval: explicit })
+      const logs = logStream({}, { pollInterval: explicit })
+      provide Layer.merge(transport, cadence) {
+        const headFiber = fork Stream.runDrain(blocks)
+        const logFiber = fork Stream.runDrain(logs)
+        try TestClock.adjust(streamMs - 1)
+        try Effect.try(() => assert.strictEqual(polls, 2))
+        try TestClock.adjust(1)
+        try Effect.try(() => assert.strictEqual(polls, 4))
+        try Fiber.interrupt(headFiber)
+        try Fiber.interrupt(logFiber)
+      }
+    })
+
+    it.effect("Evm.watchBlocks uses " + name, effect () => {
+      provide MemoryTevm {
+        const evm = try Evm
+        const blocks = evm.watchBlocks(explicit)
+        const heights: string[] = []
+        provide cadence {
+          const watcher = fork Stream.runForEach(Stream.take(blocks, 1), effect (block) => {
+            heights.push(block.number)
+          })
+          try TestClock.adjust(0)
+          try tevmMine({ blocks: 1 })
+          try TestClock.adjust(subscriptionMs - 1)
+          try Effect.try(() => assert.deepStrictEqual(heights, []))
+          try TestClock.adjust(1)
+          try Effect.try(() => assert.deepStrictEqual(heights, ["0x1"]))
+          try join watcher
+        }
+      }
+    })
+
+    it.effect("head and log subscriptions use " + name, effect () => {
+      let polls = 0
+      const transport = testTransport(effect (method) => {
+        if (method === "eth_blockNumber") polls++
+        return method === "eth_getLogs" ? [] : "0x0"
+      })
+      provide Layer.provide(SubscriptionManagerLive, transport) {
+        const subs = try SubscriptionManager
+        provide cadence {
+          const head = try subs.subscribeNewHeads(explicit)
+          const logs = try subs.subscribeLogs({}, explicit)
+          try TestClock.adjust(subscriptionMs - 1)
+          try Effect.try(() => assert.strictEqual(polls, 2))
+          try TestClock.adjust(1)
+          try Effect.try(() => assert.strictEqual(polls, 4))
+          try subs.unsubscribe(head)
+          try subs.unsubscribe(logs)
+        }
+      }
+    })
+  }
+})
