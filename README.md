@@ -117,6 +117,14 @@ out of order. Missing, duplicate or unexpected responses fail the batch. Callers
 remain responsible for method-specific result types. Raw `rpc` passes through
 notification and response payloads without these checks.
 
+Transaction requests accept a caller-signed EIP-7702 `authorizationList`.
+The RPC actions preserve list order and convert numeric fields to hex quantities.
+Support for executing these transactions depends on the selected backend.
+
+`withTransportRateLimit` requires a positive safe integer for `maxRequests` and
+a finite, positive `window`. Invalid settings fail layer construction with
+`InvalidConfigError` before the transport dispatches any requests.
+
 `withTransportCache()` stores up to 512 entries by default. Set `maxEntries: 0` to
 disable caching. Hits preserve insertion order, so a full cache evicts the oldest fill.
 A transaction or receipt needs both a block hash and block number

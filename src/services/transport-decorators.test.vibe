@@ -55,6 +55,20 @@ describe("transport cache fills", () => {
 })
 
 describe("transport sliding window", () => {
+  it.effect("rejects invalid limits and durations when the layer is built", effect () => {
+    const inner = testTransport(effect () => "0x1")
+    for (const maxRequests of [0, -1, 1.5, Number.NaN, Number.POSITIVE_INFINITY]) {
+      const layer = Layer.provide(withTransportRateLimit({ maxRequests, window: "1 second" }), inner)
+      const result = Effect.provide(Transport, layer) catch (err) => err.field
+      try Effect.try(() => assert.strictEqual(result, "maxRequests"))
+    }
+    for (const window of [0, -1, Number.NaN, Number.POSITIVE_INFINITY]) {
+      const layer = Layer.provide(withTransportRateLimit({ maxRequests: 1, window }), inner)
+      const result = Effect.provide(Transport, layer) catch (err) => err.field
+      try Effect.try(() => assert.strictEqual(result, "window"))
+    }
+  })
+
   it("expires the earliest timestamp after a backwards clock step", () => {
     const admit = permitWindow(2, 100)
     assert.strictEqual(admit(50), 0)

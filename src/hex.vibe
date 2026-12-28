@@ -61,6 +61,16 @@ export function formatTransactionRequest(tx: TransactionRequest): Record<string,
   if (tx.chainId !== undefined) out["chainId"] = toQuantityHex(tx.chainId)
   if (tx.type !== undefined) out["type"] = toQuantityHex(tx.type)
   if (tx.accessList !== undefined) out["accessList"] = tx.accessList
+  if (tx.authorizationList !== undefined) {
+    out["authorizationList"] = tx.authorizationList.map((entry) => ({
+      chainId: toQuantityHex(entry.chainId),
+      address: entry.address,
+      nonce: toQuantityHex(entry.nonce),
+      yParity: toQuantityHex(entry.yParity),
+      r: toQuantityHex(entry.r),
+      s: toQuantityHex(entry.s),
+    }))
+  }
   if (tx.blobVersionedHashes !== undefined) out["blobVersionedHashes"] = tx.blobVersionedHashes
   return out
 }

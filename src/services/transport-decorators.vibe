@@ -6,7 +6,7 @@
 import { stringifyJson } from "../hex.vibe"
 import { permitWindow } from "./permit-window.vibe"
 import { Transport } from "./transport.vibe"
-import type { TransportError } from "../errors.vibe"
+import { InvalidConfigError, type TransportError } from "../errors.vibe"
 import { measureTransport, type TransportSummary } from "./transport-diagnostics.vibe"
 
 export type { TransportSummary } from "./transport-diagnostics.vibe"
@@ -120,9 +120,9 @@ export function withTransportCache(options: TransportCacheOptions = {}) {
 }
 
 export interface TransportRateLimitOptions {
-  /** Maximum number of RPC requests permitted per sliding window. */
+  /** Positive safe integer giving the maximum RPC requests per sliding window. */
   readonly maxRequests: number
-  /** Window duration (driven by Effect Clock). */
+  /** Finite, positive window duration (driven by Effect Clock). */
   readonly window: Duration.Input
 }
 
@@ -135,11 +135,25 @@ export function withTransportRateLimit(options: TransportRateLimitOptions) {
     when Option.Some(let duration): Duration.toMillis(duration);
     default: 0;
   }
-  const limit = Math.max(1, Math.trunc(options.maxRequests))
+  const limit = options.maxRequests
 
   return Layer.effect(
     Transport,
     effect {
+      if (!Number.isSafeInteger(limit) || limit <= 0) {
+        throw new InvalidConfigError({
+          field: "maxRequests",
+          value: limit,
+          reason: "maxRequests must be a positive safe integer",
+        })
+      }
+      if (!Number.isFinite(windowMs) || windowMs <= 0) {
+        throw new InvalidConfigError({
+          field: "window",
+          value: options.window,
+          reason: "window must be a finite, positive duration",
+        })
+      }
       const inner = try Transport
       const lock = try Semaphore.make(1)
       const admit = permitWindow(limit, windowMs)
