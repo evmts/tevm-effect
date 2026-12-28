@@ -1,0 +1,350 @@
+// End-to-end contracts for `forkTraceTransaction` / `forkSimulate` on the bundled ZEVM WASM.
+// Expected values come from protocol rules (nonce, fee and rollback accounting, CREATE address
+// vectors) and geth's `callTracer` output, never from the replay helpers themselves.
+
+import { assert, describe, it } from "@effect/vitest"
+import {
+  type CallFrame,
+  forkSimulate,
+  forkTraceTransaction,
+  ReplayMeterLive,
+  ReplayRpcLayer,
+  wasmCallEngine,
+  WasmSource,
+} from "./index.vibe"
+
+module wasmFixture {
+  import { readFileSync } from "node:fs"
+  import { dirname, resolve } from "node:path"
+  import { fileURLToPath } from "node:url"
+
+  /** @throws {never} */
+  export function loadCallWasmBytes(metaUrl: string): Uint8Array {
+    const here = dirname(fileURLToPath(metaUrl))
+    return new Uint8Array(readFileSync(resolve(here, "..", "..", "wasm", "zevm-call.wasm")))
+  }
+}
+
+import { loadCallWasmBytes } from wasmFixture
+
+error UnexpectedRpcCall {
+  message: string
+}
+
+const EngineLayer = wasmCallEngine(WasmSource.Bytes({ bytes: loadCallWasmBytes(import.meta.url) }))
+
+const PARENT = "0x9"
+const BASE_FEE = 256n
+const INITIAL_BALANCE = 10n ** 18n
+
+// Widely published CREATE vector: this sender deploys to these addresses at nonce 0 and nonce 1.
+const SENDER = "0x6ac7ea33f8831ea9dcc53393aaa88b25a785dbf0"
+const CREATED_AT_NONCE_0 = "0xcd234a471b72ba2f1ccf0a70fcaba648a5eecd8d"
+const CREATED_AT_NONCE_1 = "0x343c43a37d37dff08ae8c4a11544c718abb4fcf8"
+
+// MSTORE the 8-byte runtime `return 42`, then RETURN(24, 8).
+const RETURN_42_INIT_CODE = "0x67602a5f5260205ff3" + "5f52" + "60086018f3"
+
+const address = (suffix: string): string => `0x${suffix.padStart(40, "c0de")}`
+const txHash = (n: number): string => `0x${n.toString(16).padStart(64, "0")}`
+const uint256 = (n: bigint): string => `0x${n.toString(16).padStart(64, "0")}`
+const toHex = (bytes: Uint8Array): string => `0x${Array.from(bytes, (b) => b.toString(16).padStart(2, "0")).join("")}`
+
+interface UpstreamChain {
+  readonly senderNonce?: string
+  readonly codes?: Readonly<Record<string, string>>
+  readonly slots?: Readonly<Record<string, string>>
+  readonly transactions?: ReadonlyArray<Readonly<Record<string, unknown>>>
+}
+
+/** An upstream node that only serves state as of the parent block, and rejects every other read. */
+function forkLayer(chain: UpstreamChain) {
+  const header = (number: string) => ({
+    number,
+    hash: `0x${number.slice(2).padStart(64, "0")}`,
+    timestamp: "0x6af4955b",
+    gasLimit: "0x1c9c380",
+    miner: "0x00000000000000000000000000000000000fee00",
+    mixHash: `0x${"22".padStart(64, "2")}`,
+    baseFeePerGas: `0x${BASE_FEE.toString(16)}`,
+  })
+  const rpc = ReplayRpcLayer({
+    effect request<T = unknown>(method: string, params: ReadonlyArray<unknown> = []): T!unknown {
+      if (method === "eth_chainId") return "0x1" as T
+      if (method === "eth_getBlockByNumber") {
+        const number = String(params[0])
+        return { ...header(number), transactions: number === PARENT ? [] : chain.transactions ?? [] } as T
+      }
+      if (params[params.length - 1] !== PARENT) {
+        throw new UnexpectedRpcCall({ message: `${method} read outside the parent block` })
+      }
+      const account = String(params[0])
+      if (method === "eth_getBalance") return `0x${INITIAL_BALANCE.toString(16)}` as T
+      if (method === "eth_getTransactionCount") return (account === SENDER ? chain.senderNonce ?? "0x0" : "0x0") as T
+      if (method === "eth_getCode") return (chain.codes?.[account] ?? "0x") as T
+      const slot = chain.slots?.[account]
+      if (method === "eth_getStorageAt" && slot !== undefined) return slot as T
+      throw new UnexpectedRpcCall({ message: `no upstream value for ${method} ${account}` })
+    },
+  })
+  return Layer.mergeAll(EngineLayer, rpc, ReplayMeterLive)
+}
+
+const legacyTx = (n: number, fields: Readonly<Record<string, unknown>>) => ({
+  hash: txHash(n),
+  type: "0x0",
+  from: SENDER,
+  value: "0x0",
+  gas: "0x186a0",
+  gasPrice: "0x12c",
+  input: "0x",
+  nonce: `0x${n.toString(16)}`,
+  ...fields,
+})
+
+describe("forkTraceTransaction intra-block state", () => {
+  it.effect("carries committed storage into later transactions and discards reverted writes", effect () => {
+    const counter = address("01")
+    // slot0 += 1, then return the new value, or revert after the write if value was sent.
+    const code = "0x5f5460010180" + "5f55" + "5f52" + "34601257" + "60205ff3" + "5b5f5ffd"
+    const layer = forkLayer({
+      codes: { [counter]: code },
+      slots: { [counter]: "0x28" },
+      transactions: [
+        legacyTx(0, { to: counter }),
+        legacyTx(1, { to: counter, value: "0x1" }),
+        legacyTx(2, { to: counter }),
+        legacyTx(3, { to: counter }),
+      ],
+    })
+    const outputs: Array<string> = []
+    for (const n of [0, 2, 3]) {
+      provide layer {
+        const { frame } = try forkTraceTransaction(txHash(n), 10n)
+        outputs.push(toHex(frame.output))
+      }
+    }
+    provide layer {
+      const { frame } = try forkTraceTransaction(txHash(1), 10n)
+      try Effect.try(() => {
+        // 40 at the parent block; the reverted transaction 1 must not count.
+        assert.deepStrictEqual(outputs, [uint256(41n), uint256(42n), uint256(43n)])
+        assert.strictEqual(frame.error, "execution reverted")
+      })
+    }
+  })
+
+  it.effect("charges earlier transactions exactly for gas and value before the target runs", effect () => {
+    const reader = address("02")
+    const reverter = address("03")
+    const layer = forkLayer({
+      codes: {
+        [reader]: "0x33315f5260205ff3", // return BALANCE(CALLER)
+        [reverter]: "0x5f5ffd", // REVERT(0, 0): 4 execution gas
+      },
+      transactions: [
+        // Priority fee is 16 wei, so the effective price is 272 wei rather than the 512 wei cap.
+        legacyTx(0, {
+          type: "0x2",
+          to: address("04"),
+          value: "0x7",
+          gas: "0xc350",
+          gasPrice: undefined,
+          maxFeePerGas: "0x200",
+          maxPriorityFeePerGas: "0x10",
+        }),
+        legacyTx(1, { to: reverter, value: "0x3e8" }),
+        legacyTx(2, { to: reader }),
+      ],
+    })
+    provide layer {
+      const { frame } = try forkTraceTransaction(txHash(2), 10n)
+      const transfer = 7n + 21_000n * 272n
+      const reverted = 21_004n * 300n
+      const targetPrepayment = 100_000n * 300n
+      try Effect.try(() => {
+        const expected = INITIAL_BALANCE - transfer - reverted - targetPrepayment
+        assert.strictEqual(toHex(frame.output), uint256(expected))
+      })
+    }
+  })
+
+  it.effect("makes a contract deployed earlier in the block callable by a later transaction", effect () => {
+    let deployed: string | undefined
+    provide forkLayer({ transactions: [legacyTx(0, { to: null, input: RETURN_42_INIT_CODE })] }) {
+      const { frame } = try forkTraceTransaction(txHash(0), 10n)
+      try Effect.try(() => {
+        assert.strictEqual(frame.type, "CREATE")
+        assert.strictEqual(frame.error, undefined)
+      })
+      deployed = frame.to
+    }
+    const block = forkLayer({
+      transactions: [
+        legacyTx(0, { to: null, input: RETURN_42_INIT_CODE }),
+        legacyTx(1, { to: deployed }),
+      ],
+    })
+    provide block {
+      const { frame } = try forkTraceTransaction(txHash(1), 10n)
+      try Effect.try(() => {
+        assert.strictEqual(frame.type, "CALL")
+        assert.strictEqual(frame.to, deployed)
+        // Upstream reports no code at this address, so 42 can only come from transaction 0.
+        assert.strictEqual(toHex(frame.output), uint256(42n))
+      })
+    }
+  })
+})
+
+describe("forkSimulate contract creation", () => {
+  it.effect("derives the created address from the sender nonce at the fork block", effect () => {
+    const created: Array<string | undefined> = []
+    for (const senderNonce of ["0x0", "0x1"]) {
+      provide forkLayer({ senderNonce }) {
+        const res = try forkSimulate({ blockNumber: 9n, from: SENDER, data: RETURN_42_INIT_CODE })
+        created.push(res.status, res.createdAddress)
+      }
+    }
+    try Effect.try(() => {
+      assert.deepStrictEqual(created, ["success", CREATED_AT_NONCE_0, "success", CREATED_AT_NONCE_1])
+    })
+  })
+})
+
+// ── callTracer tree ──────────────────────────────────────────────────────────
+
+const push = (hex: string): string => (0x5f + hex.length / 2).toString(16) + hex
+
+/** Call `to` with 4 bytes of memory at offset 28 as calldata, and drop the success flag. */
+function invoke(op: "f1" | "f4" | "fa", to: string, gas: string, value = ""): string {
+  return "5f5f" + push("04") + push("1c") + value + push(to.slice(2)) + push(gas) + op + "50"
+}
+
+function summarize(frame: CallFrame): unknown {
+  return {
+    type: frame.type,
+    from: frame.from,
+    to: frame.to,
+    value: frame.value,
+    input: toHex(frame.input),
+    failed: frame.error !== undefined,
+    revertReason: frame.revertReason,
+    logs: frame.logs.map((l) => ({ ...l, data: toHex(l.data) })),
+    calls: frame.calls.map(summarize),
+  }
+}
+
+describe("forkSimulate callTracer tree", () => {
+  it.effect("reports nested contexts, revert reasons and only the logs that survive", effect () => {
+    const root = address("0a")
+    const proxy = address("0b")
+    const logger = address("0c")
+    const failing = address("0d")
+    const invalid = address("0e")
+    const errorData = "08c379a0"
+      + "20".padStart(64, "0")
+      + "08".padStart(64, "0")
+      + "6e6f2066756e6473".padEnd(64, "0") // Error("no funds")
+    const callLogger = invoke("f1", logger, "ffff", "5f")
+    const revertAt = (callLogger.length / 2 + 11).toString(16).padStart(2, "0")
+    const codes = {
+      [root]: "0x"
+        + push("cafebabe") + "5f52" // memory[28..32] = 0xcafebabe
+        + push("beef") + "6004601c" + "a1" // LOG1(28, 4, 0xbeef)
+        + invoke("f1", proxy, "01ffff", push("05"))
+        + invoke("fa", invalid, "2710")
+        + invoke("f1", failing, "01ffff", "5f")
+        + "5f5fa0" + "00", // LOG0(0, 0); STOP
+      [proxy]: "0x" + invoke("f4", logger, "ffff") + "00",
+      [logger]: "0x5f5fa000", // LOG0(0, 0); STOP: 379 gas
+      [invalid]: "0xfe",
+      [failing]: "0x" + callLogger + `6064${push(revertAt)}5f39` + "60645ffd" + "00" + errorData,
+    }
+
+    provide forkLayer({ codes }) {
+      const res = try forkSimulate({ blockNumber: 9n, from: SENDER, to: root, trace: true })
+      const leaf = { revertReason: undefined, calls: [] }
+      const topic = `0x${"beef".padStart(64, "0")}`
+      const zeroInput = "0x00000000"
+      try Effect.try(() => {
+        const trace = res.trace
+        assert.ok(trace !== undefined)
+        assert.strictEqual(res.status, "success")
+        assert.deepStrictEqual(summarize(trace), {
+          type: "CALL",
+          from: SENDER,
+          to: root,
+          value: 0n,
+          input: "0x",
+          failed: false,
+          revertReason: undefined,
+          logs: [
+            { address: root, topics: [topic], data: "0xcafebabe", position: 0 },
+            { address: root, topics: [], data: "0x", position: 3 },
+          ],
+          calls: [
+            {
+              type: "CALL",
+              from: root,
+              to: proxy,
+              value: 5n,
+              input: "0xcafebabe",
+              failed: false,
+              revertReason: undefined,
+              logs: [],
+              calls: [{
+                ...leaf,
+                type: "DELEGATECALL",
+                from: proxy,
+                to: logger,
+                value: 5n,
+                input: zeroInput,
+                failed: false,
+                // Delegated code logs as the proxy, not as the logger.
+                logs: [{ address: proxy, topics: [], data: "0x", position: 0 }],
+              }],
+            },
+            {
+              ...leaf,
+              type: "STATICCALL",
+              from: root,
+              to: invalid,
+              value: undefined,
+              input: "0xcafebabe",
+              failed: true,
+              logs: [],
+            },
+            {
+              type: "CALL",
+              from: root,
+              to: failing,
+              value: 0n,
+              input: "0xcafebabe",
+              failed: true,
+              revertReason: "no funds",
+              logs: [],
+              // The inner call succeeded, but its log was rolled back by the caller's revert.
+              calls: [{
+                ...leaf,
+                type: "CALL",
+                from: failing,
+                to: logger,
+                value: 0n,
+                input: zeroInput,
+                failed: false,
+                logs: [],
+              }],
+            },
+          ],
+        })
+        // The receipt logs come from the engine, independently of the reconstructed tree.
+        assert.deepStrictEqual(res.logs.map((l) => l.address), [root, proxy, root])
+        // A successful frame pays for what it ran; an exceptional halt burns its whole allowance.
+        assert.strictEqual(trace.calls[0]?.calls[0]?.gasUsed, 379n)
+        assert.strictEqual(trace.calls[1]?.gas, 10_000n)
+        assert.strictEqual(trace.calls[1]?.gasUsed, 10_000n)
+      })
+    }
+  })
+})
