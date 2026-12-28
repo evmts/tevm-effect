@@ -24,7 +24,7 @@ try {
   assert.equal(pack.version, manifest.version, "npm pack must preserve the declared version")
   assert.equal(manifest.type, "module")
 
-  const packedPaths = new Set(pack.files.map(({ path }) => path))
+  const packedPaths = new Map(pack.files.map(({ path, size }) => [path, size]))
   const codeEntries = {
     ".": "index",
     "./platform/node": "platform/node",
@@ -66,7 +66,12 @@ try {
     assert.deepEqual(conditions, expected, subpath)
     for (const [condition, target] of Object.entries(conditions)) {
       assert.ok(packedPaths.has(target.slice(2)), `${subpath} (${condition}): missing ${target} from npm pack`)
+      assert.ok(packedPaths.get(target.slice(2)) > 0, `${subpath} (${condition}): empty ${target}`)
     }
+    assert.ok(
+      WebAssembly.validate(readFileSync(join(packageDir, conditions.default))),
+      `invalid WebAssembly in ${conditions.default}`,
+    )
   }
 
   assert.equal(manifest.main, manifest.exports["."].import)
