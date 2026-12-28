@@ -409,6 +409,7 @@ function refusedB20Address(message: string): string | undefined {
 interface RpcBlockHeader {
   readonly number: bigint
   readonly hash: string
+  readonly parentHash: string | undefined
   readonly timestamp: bigint
   readonly gasLimit: bigint
   readonly coinbase: string
@@ -486,6 +487,7 @@ function parseBlockHeader(raw: unknown): RpcBlockHeader | undefined {
   return {
     number: parseRpcQuantity(obj["number"], 0n),
     hash: obj["hash"].toLowerCase(),
+    parentHash: typeof obj["parentHash"] === "string" ? obj["parentHash"].toLowerCase() : undefined,
     timestamp: parseRpcQuantity(obj["timestamp"], 0n),
     gasLimit: parseRpcQuantity(obj["gasLimit"], 30_000_000n),
     coinbase: typeof obj["miner"] === "string" ? obj["miner"].toLowerCase() : ZERO_ADDRESS,
@@ -801,6 +803,20 @@ effect function completeTrace(done: CallDoneOutcome): CallTraceData!EngineFault 
   return trace
 }
 
+// All account and storage reads use a block number. Check that height once more after hydration.
+effect function verifyForkAnchor(
+  rpc: ReplayRpcClient,
+  meter: ReplayMeter.Shape,
+  anchor: RpcBlockHeader,
+): void!(ForkUnavailable | StateForkError) {
+  const height = toHexQuantity(anchor.number)
+  const raw = try rpcCall<unknown>(rpc, meter, "eth_getBlockByNumber", [height, false], false)
+  const current = parseBlockHeader(raw)
+  if (current === undefined || current.number !== anchor.number || current.hash !== anchor.hash) {
+    throw new StateForkError({ message: `Fork block ${height} changed during state reads` })
+  }
+}
+
 /**
  * Simulate an EVM call (`eth_call`) against a forked block using lazy async `MISSING`-state
  * hydration over `ReplayRpc` and `CallEngine`. Runs natively in Cloudflare Workers.
@@ -825,6 +841,9 @@ export effect function forkSimulate(
   if (block === undefined) {
     throw new BlockNotFound({ block: blockHex, message: `Block ${params.blockNumber.toString()} not found` })
   }
+  if (block.number !== params.blockNumber) {
+    throw new StateForkError({ message: `Unexpected height for fork block ${blockHex}` })
+  }
 
   const rules = replayRulesAt(chainConfig, block.timestamp)
   const b20Engine = engineSupportsFeature(engine.info, FEATURE_B20)
@@ -838,7 +857,10 @@ export effect function forkSimulate(
   const value = params.value ?? 0n
   const gasLimit = params.gas ?? block.gasLimit
   const intrinsic = intrinsicGas(dataBytes, to === undefined, rules.isShanghai, 0, 0, 0)
-  const execGas = gasLimit > intrinsic ? gasLimit - intrinsic : 0n
+  if (gasLimit < intrinsic) {
+    throw new InvalidReplayInput({ field: "gas", message: `Gas limit is below intrinsic gas ${intrinsic}` })
+  }
+  const execGas = gasLimit - intrinsic
 
   const overlay = makeOverlay(block.number)
   overlay.blockHashes.set(block.number, block.hash)
@@ -909,6 +931,7 @@ export effect function forkSimulate(
     )
     : undefined
 
+  try verifyForkAnchor(rpc, meter, block)
   return {
     status: done.status,
     output: outputBytes,
@@ -958,6 +981,12 @@ export effect function forkTraceTransaction(
   const block = parseBlockHeader(rawBlock)
   if (block === undefined) {
     throw new BlockNotFound({ block: toHexQuantity(blockNumber), message: `Block ${blockNumber.toString()} not found` })
+  }
+  if (parentBlock.number !== parentNumber || block.number !== blockNumber) {
+    throw new StateForkError({ message: "Unexpected height for replay block or parent" })
+  }
+  if (block.parentHash !== undefined && block.parentHash !== parentBlock.hash) {
+    throw new StateForkError({ message: "Replay block and parent do not belong to the same fork" })
   }
 
   const targetIndex = block.transactions.findIndex((t) => t.hash === targetHash)
@@ -1095,6 +1124,7 @@ export effect function forkTraceTransaction(
         },
         { withLog: true },
       )
+      try verifyForkAnchor(rpc, meter, parentBlock)
       return {
         frame,
         stats: try meter.read(),

@@ -271,6 +271,7 @@ a nonmatching signature.
 - **`forkSimulate` & `forkTraceTransaction`** (`@tevm/effect/replay`) — async, Workers-safe fork simulation and `callTracer` transaction replay with lazy RPC state hydration, OP Stack `0x7e` deposit transaction support, and bundled `@tevm/effect/zevm-call.wasm` engine (`wasmCallEngine(WasmSource.Module | WasmSource.Bytes | WasmSource.Url)`).
   - The built-in `CallEngine` layers reject malformed byte strings and incorrect address or hash widths with `InvalidReplayInput`. The low-level `encodeCallRequest` serializer expects validated inputs.
   - Both actions fail with `EngineFault` when a requested trace is missing or truncated. A complete trace may have zero steps. Call `forkSimulate` without `trace: true` when you only need the execution result.
+  - `forkSimulate` rejects gas below the intrinsic cost with `InvalidReplayInput`. Both actions check header heights and replay checks `parentHash` when supplied. After number-based state reads, one final `eth_getBlockByNumber` checks that the state block still has its original hash. A mismatch fails with `StateForkError`.
 - **OP Stack & Base Fork Schedules** (`@tevm/effect/replay`) — `BASE_MAINNET_REPLAY`, `BASE_SEPOLIA_REPLAY`, `ETH_MAINNET_REPLAY`, `chainConfigForId`, `replayRulesAt`, `isB20Address`, `isGuardedPrecompile`, `effectiveGasPrice`, `intrinsicGas`, `buildCallFrameTree`, and `decodeErrorStringRevert`.
 
 ## Voltaire & `voltaire-effect` v2 Integration (`@tevm/effect/voltaire`)
