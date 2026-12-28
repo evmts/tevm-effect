@@ -443,3 +443,14 @@ scope and 774.42 µs with a fresh scope. These measurements are observations,
 not performance thresholds. Live interop used the historical
 `packages/voltaire-effect` from `evmts/voltaire` at
 `9c53e4616ca6ed8a1c9bbee8ec1ce69a2a18e509` via `VOLTAIRE_EFFECT_PATH`.
+
+## Checking the documented behavior
+
+The skill tests run the packaged examples against the build, compare their output with the expected lines
+and resolve the documented exports. The memory tests send serialized JSON-RPC requests and check that
+two deployments with automining off reserve distinct nonces and addresses.
+
+After building, run `node --test scripts/skill.test.mjs scripts/memory.test.mjs` from the repository root.
+
+See [skill.test.mjs](scripts/skill.test.mjs) and [memory.test.mjs](scripts/memory.test.mjs).
+Update this page in the same change as a [linked test](.smithers/doc-tests.json).

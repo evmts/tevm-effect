@@ -110,3 +110,14 @@ console.log(intrinsicGas(new Uint8Array([0, 1, 2, 0]), false, true, 0, 0, 0)) //
 ## No MCP server
 
 This repository ships no MCP server, and the library needs none. For questions the skill does not answer, read the [README](https://github.com/evmts/tevm-effect#readme) and the `.d.ts` files in `dist/`.
+
+## Checking the documented behavior
+
+The skill tests run the packaged examples against the build, compare their output with the expected lines
+and resolve the documented exports. The memory tests send serialized JSON-RPC requests and check that
+two deployments with automining off reserve distinct nonces and addresses.
+
+After building, run `node --test scripts/skill.test.mjs scripts/memory.test.mjs` from the repository root.
+
+See [skill.test.mjs](https://github.com/evmts/tevm-effect/blob/main/scripts/skill.test.mjs) and [memory.test.mjs](https://github.com/evmts/tevm-effect/blob/main/scripts/memory.test.mjs).
+Update this page in the same change as a [linked test](https://github.com/evmts/tevm-effect/blob/main/.smithers/doc-tests.json).
