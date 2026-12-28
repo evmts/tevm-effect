@@ -114,6 +114,7 @@ function createWasiImports(memoryView: () => DataView) {
 export async function instantiateWasmZevmNode(
   module: WebAssembly.Module,
   chainId: number,
+  hardfork?: string,
 ): Promise<RawWasmZevmNode> {
   if (!Number.isSafeInteger(chainId) || chainId < 1) {
     throw new RangeError(`chainId must be a positive safe integer, got ${chainId}`)
@@ -141,7 +142,7 @@ export async function instantiateWasmZevmNode(
     return ptr >>> 0
   }
 
-  const configBytes = encoder.encode(JSON.stringify({ chain_id: chainId }) + "\0")
+  const configBytes = encoder.encode(JSON.stringify({ chain_id: chainId, hardfork }) + "\0")
   const configPtr = alloc(configBytes.length)
   let handle = 0
   try {

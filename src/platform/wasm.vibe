@@ -54,7 +54,7 @@ export function ZevmBackendWasm(
           }
           return acquireRelease(
             tryPromise({
-              try: () => instantiateWasmZevmNode(module, config.chainId ?? 31337),
+              try: () => instantiateWasmZevmNode(module, config.chainId ?? 31337, config.hardfork),
               catch: (cause) =>
                 new ZevmBindingError({
                   reason: `Failed to initialize ZEVM WASM node: ${errorMessage(cause)}`,
