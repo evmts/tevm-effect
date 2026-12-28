@@ -232,7 +232,12 @@ precedence. Without either override, block and log streams poll every 100 ms.
 - `receiptStream` — concurrent receipt resolution
 - `accountBalanceStream` — reads the balance at each emitted block number and skips consecutive equal balances
 - `stateAccountStream` — stream over all accounts in `zevm_dumpState`
-- `Evm.events` & `SubscriptionManager.notifications` — live `PubSub`-backed streams.
+- `Evm.events` provides live diagnostics. Each typed request publishes a response
+  or failure on completion. Dispatch failures appear as internal errors in the
+  stream while callers receive the original error. The buffer holds 256 events.
+  A slow observer loses the oldest entries, so it can miss either end of a pair.
+  Use `blockStream` with an explicit starting block for complete block history.
+- `SubscriptionManager.notifications` delivers live subscription updates.
   Subscriptions start the first head read before returning the ID. If the provider
   is slow, callers can still cancel while that first request is in flight.
   A failed poll ends only the affected subscription. Its ID disappears from `activeIds()`

@@ -2,7 +2,7 @@
 // Replaces Node EventEmitter + manual promise queues + setInterval with:
 //   - Effect Semaphore (1-permit serialization for synchronous native handles)
 //   - Effect Scope / acquireRelease (guaranteed native handle release, impossible to leak)
-//   - Effect PubSub + Stream (composable, backpressure-aware live event streams)
+//   - Effect PubSub + Stream (bounded, nonblocking engine diagnostics)
 //   - Effect Clock + Schedule (deterministic TestClock-friendly block polling)
 
 import { classifyRpcError, JsonRpcParseError, NodeClosedError, type RpcError, ZevmBindingError } from "../errors.vibe"
@@ -39,7 +39,7 @@ export service Evm {
   readonly batch: (
     calls: readonly RpcCall[],
   ) => (readonly EvmBatchOutcome[])!(NodeClosedError | ZevmBindingError | JsonRpcParseError)
-  /** Subscribe to the live EngineEvent stream (requests, responses, errors, mined blocks, close). */
+  /** Live diagnostics. A lagging listener loses the oldest events after 256 buffered entries. */
   readonly events: Stream.Stream<EngineEvent>
   /**
    * Lazy Effect Stream of newly produced blocks (including native interval mining).
@@ -77,7 +77,7 @@ export const EvmLive = Layer.effect(
     const lock = try Semaphore.make(1)
     const nextIdRef = try Ref.make(0)
     const closedRef = try Ref.make(false)
-    const eventBus = try PubSub.unbounded<EngineEvent>()
+    const eventBus = try PubSub.sliding<EngineEvent>(256)
 
     // Register scope finalizer to mark closed, broadcast Closed, and release native memory.
     try Effect.addFinalizer(() =>
@@ -103,37 +103,34 @@ export const EvmLive = Layer.effect(
 
     effect function executeOne<T>(method: string, params: readonly unknown[] = []): T!EvmError {
       const id = try Ref.updateAndGet(nextIdRef, (n) => n + 1)
-      const payload = (
-        stringifyJson({
-          jsonrpc: "2.0",
-          id,
-          method,
-          params,
-        })
-      ) catch effect (e) => {
+      const payload = stringifyJson({ jsonrpc: "2.0", id, method, params }) catch effect (e) => {
         throw new ZevmBindingError({ reason: e.message, cause: e })
       }
 
       try PubSub.publish(eventBus, EngineEvent.Request({ method, params }))
-
-      const rawResponse = try rawDispatch(payload)
-      if (rawResponse === null) {
-        throw new JsonRpcParseError({
-          message: `Unexpected null response for non-notification method "${method}"`,
-        })
+      const dispatch = effect {
+        const rawResponse = try rawDispatch(payload)
+        if (rawResponse === null) {
+          throw new JsonRpcParseError({ message: `Unexpected null response for non-notification method "${method}"` })
+        }
+        const decoded = try parseJson(rawResponse)
+        if (!isResponse(decoded) || decoded.id !== id) {
+          throw new JsonRpcParseError({ message: `Invalid JSON-RPC response for "${method}"` })
+        }
+        if ("error" in decoded) throw classifyRpcError(method, decoded.error)
+        return decoded.result as T
+      }
+      const result = dispatch catch effect (failure) => {
+        // Keep backend causes and malformed response bodies out of diagnostics.
+        const error = failure._tag === "ZevmBindingError" || failure._tag === "NodeClosedError"
+          ? classifyRpcError(method, { code: -32603, message: "Engine dispatch failed" })
+          : failure._tag === "JsonRpcParseError" && failure.raw !== undefined
+          ? new JsonRpcParseError({ message: "Malformed JSON-RPC response" })
+          : failure
+        try PubSub.publish(eventBus, EngineEvent.RpcFailure({ method, error }))
+        throw failure
       }
 
-      const decoded = try parseJson(rawResponse)
-      if (!isResponse(decoded) || decoded.id !== id) {
-        throw new JsonRpcParseError({ message: `Invalid JSON-RPC response for "${method}"` })
-      }
-      if ("error" in decoded) {
-        const rpcErr = classifyRpcError(method, decoded.error)
-        try PubSub.publish(eventBus, EngineEvent.RpcFailure({ method, error: rpcErr }))
-        throw rpcErr
-      }
-
-      const result = decoded.result as T
       try PubSub.publish(eventBus, EngineEvent.Response({ method, result }))
       return result
     }
