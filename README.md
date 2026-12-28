@@ -394,7 +394,16 @@ the batch. The burst measures admission without sleeping.
 
 ### Contributor CI & Native Interop
 
-The hermetic `pnpm test` suite exercises the native Zig `@evmts/zevm` binary automatically via its devDependency (`ZEVM_MODULE_PATH` or a sibling `../zevm` checkout overrides it). When a sibling `../voltaire/packages/voltaire-effect` checkout (or `VOLTAIRE_EFFECT_PATH`) is present, `pnpm test` also runs live `voltaire-effect` v2 cross-repo interop tests.
+The default tests use the installed `@tevm/voltaire` and native `@evmts/zevm`
+packages. Set `ZEVM_MODULE_PATH` to run against a local native module instead.
+The adapter test encodes a contract call, sends it through the
+EIP-1193 provider and decodes the returned value. No sibling checkout is required.
+
+The separate live `voltaire-effect` v2 test uses a historical package that is
+absent from current `evmts/voltaire` main. To run it, set `VOLTAIRE_EFFECT_PATH`
+to the built `dist/index.js` from the revision listed below. The test also checks
+`../voltaire/packages/voltaire-effect/dist/index.js` for that build. Without either
+file, `pnpm test` skips the live cross-repository case.
 
 For repository maintenance and cached incremental CI (not required at runtime by consumers), this repo uses **[Smithers](https://smithers.sh)** (`PACKAGE.ts` + `.smithers/WORKSPACE.ts`):
 

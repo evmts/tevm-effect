@@ -15,6 +15,24 @@ error InteropLoadError {
   cause?: unknown
 }
 
+interface AnswerContract {
+  readonly read: Record<string, () => unknown!unknown!never>
+}
+
+effect function readAnswer(contract: AnswerContract, layer: Layer.Layer<never>): unknown!InteropLoadError {
+  const read = contract.read["answer"]
+  if (read === undefined) throw new InteropLoadError({ message: "Missing Contract.read.answer" })
+  return try Effect.mapError(
+    Effect.provide(read(), layer),
+    (cause) => new InteropLoadError({ message: "voltaire-effect Contract.read failed", cause }),
+  )
+}
+
+it.effect("fails the contract check when the adapter omits the ABI reader", effect () => {
+  const missing = readAnswer({ read: {} }, Layer.empty) catch (err) => err.message
+  try Effect.try(() => assert.strictEqual(missing, "Missing Contract.read.answer"))
+})
+
 describe.skipIf(voltaireEffectPath === undefined)(
   "Live Cross-Repo Interop: voltaire-effect v2 <-> tevm-effect <-> ZEVM",
   () => {
@@ -61,9 +79,7 @@ describe.skipIf(voltaireEffectPath === undefined)(
           const veContract = ve["Contract"] as (
             address: string,
             abi: readonly unknown[],
-          ) => {
-            readonly read: Record<string, () => unknown!unknown!never>
-          }!unknown!never
+          ) => AnswerContract!unknown!never
 
           const voltaireLayer = CustomTransport(eip1193)
 
@@ -97,14 +113,8 @@ describe.skipIf(voltaireEffectPath === undefined)(
               ]),
               (cause) => new InteropLoadError({ message: "voltaire-effect Contract() failed", cause }),
             )
-            const readFn = answerContract.read["answer"]
-            if (readFn !== undefined) {
-              const answer = try Effect.mapError(
-                Effect.provide(readFn(), voltaireLayer),
-                (cause) => new InteropLoadError({ message: "voltaire-effect Contract.read failed", cause }),
-              )
-              try Effect.try(() => assert.strictEqual(answer, 42n))
-            }
+            const answer = try readAnswer(answerContract, voltaireLayer)
+            try Effect.try(() => assert.strictEqual(answer, 42n))
           }
         }
       },

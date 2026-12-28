@@ -1,7 +1,5 @@
 // AbiCodec service: dependency-injected ABI encoding, decoding, and keccak256 seam.
-// This is the clean integration point for voltaire-effect v2:
-//   - Swap in `VoltaireAbiCodec` once voltaire-effect v2 lands (zero changes to actions!)
-//   - Or use `AbiCodecRpcKeccak` / custom codecs immediately without blocking on Voltaire.
+// Provide VoltaireAbiCodecLive from @tevm/effect/voltaire for dynamic ABI values.
 
 import { CodecError } from "../errors.vibe"
 import type { Abi, DecodedEventLog, Hash32, Hex, LogObject } from "../types.vibe"
@@ -95,7 +93,7 @@ effect function encodeWord(typeName: string, value: unknown): string!CodecError 
   }
   throw new CodecError({
     operation: "encodeWord",
-    message: `Type "${typeName}" requires VoltaireAbiCodec (voltaire-effect v2) for full dynamic ABI encoding`,
+    message: `To encode "${typeName}", use VoltaireAbiCodecLive from @tevm/effect/voltaire`,
   })
 }
 
@@ -135,7 +133,7 @@ effect function decodeWord(typeName: string, wordHex: string): unknown!CodecErro
   }
   throw new CodecError({
     operation: "decodeWord",
-    message: `Type "${typeName}" requires VoltaireAbiCodec (voltaire-effect v2) for full dynamic ABI decoding`,
+    message: `To decode "${typeName}", use VoltaireAbiCodecLive from @tevm/effect/voltaire`,
   })
 }
 
@@ -183,8 +181,7 @@ function utf8HexOfSignature(sig: string): Hex {
 /**
  * Built-in static ABI codec backed by ZEVM's own `web3_sha3` RPC method for Keccak-256.
  * Supports static ABI types (`address`, `bool`, `uint*`, `bytes32`) right out of the box
- * with zero external crypto dependencies — and can be swapped 1-for-1 with `VoltaireAbiCodec`
- * for full dynamic tuples, strings, arrays, and EIP-712 once voltaire-effect v2 is ready.
+ * with zero external crypto dependencies. Use `VoltaireAbiCodecLive` for tuples, strings and arrays.
  */
 export const AbiCodecZevm = Layer.effect(
   AbiCodec,

@@ -1,0 +1,61 @@
+import { assert, describe, it } from "@effect/vitest"
+import {
+  AbiCodec,
+  AbiCodecZevm,
+  AnvilCommon,
+  type Hex,
+  testTransport,
+  TevmCoreLive,
+  tevmSetCode,
+  TransportError,
+} from "../index.vibe"
+import { ZevmBackendNode } from "../platform/node.vibe"
+import { toEip1193Provider, VoltaireAbiCodecLive } from "./index.vibe"
+
+describe("Voltaire adapters with installed packages", () => {
+  it.effect("executes ABI calldata through the EIP-1193 bridge and decodes the native result", effect () => {
+    const stack = Layer.provide(TevmCoreLive, Layer.merge(AnvilCommon, ZevmBackendNode()))
+    const to = "0x0000000000000000000000000000000000004242" as const
+    const abi = [
+      {
+        type: "function",
+        name: "answer",
+        inputs: [],
+        outputs: [{ name: "", type: "uint256" }],
+        stateMutability: "view",
+      },
+    ] as const
+    provide Layer.merge(stack, VoltaireAbiCodecLive) {
+      // This runtime returns a single ABI word containing 42.
+      try tevmSetCode(to, "0x602a60005260206000f3")
+      const provider = try toEip1193Provider()
+      const codec = try AbiCodec
+      const data = try codec.encodeFunctionData(abi, "answer")
+      const result = try tryPromise({
+        try: () => provider.request({ method: "eth_call", params: [{ to, data }, "latest"] }),
+        catch: (cause) => new TransportError({ transport: "eip1193", message: "eth_call failed", cause }),
+      })
+      if (typeof result !== "string" || !/^0x[0-9a-fA-F]{64}$/.test(result)) {
+        throw new TransportError({ transport: "eip1193", message: "Expected one ABI word" })
+      }
+      const value = try codec.decodeFunctionResult(abi, "answer", result as Hex)
+      try Effect.try(() => assert.strictEqual(value, 42n))
+    }
+  })
+
+  it.effect("points unsupported dynamic types to the installed codec for encoding and decoding", effect () => {
+    const stack = testTransport(effect () => "0x12345678")
+    const inputs = [{ name: "message", type: "string" }] as const
+    const abi = [{ type: "function", name: "echo", inputs, outputs: inputs }]
+    provide Layer.provide(AbiCodecZevm, stack) {
+      const codec = try AbiCodec
+      const encoded = codec.encodeFunctionData(abi, "echo", ["hello"]) catch (err) => err.message
+      const emptyWord = "0x0000000000000000000000000000000000000000000000000000000000000000" as const
+      const decoded = codec.decodeFunctionResult(abi, "echo", emptyWord) catch (err) => err.message
+      try Effect.try(() => {
+        assert.match(encoded, /VoltaireAbiCodecLive.*@tevm\/effect\/voltaire/)
+        assert.match(String(decoded), /VoltaireAbiCodecLive.*@tevm\/effect\/voltaire/)
+      })
+    }
+  })
+})
