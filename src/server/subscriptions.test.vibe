@@ -1,0 +1,38 @@
+import { assert, describe, it } from "@effect/vitest"
+import { TestClock } from "effect/testing"
+import { SubscriptionManager, SubscriptionManagerLive, testTransport } from "../index.vibe"
+
+describe("subscription startup", () => {
+  it.effect("captures the head before returning so an immediate advance cannot skip blocks or logs", effect () => {
+    let height = "0x0"
+    const transport = testTransport(effect (method, params) => {
+      if (method === "eth_blockNumber") return height
+      if (method === "eth_getBlockByNumber") return { number: params[0] }
+      if (method !== "eth_getLogs" || height === "0x0") return []
+      const filter = params[0]
+      if (typeof filter !== "object" || filter === null || !("fromBlock" in filter)) return []
+      return [{ blockNumber: filter.fromBlock }]
+    })
+    provide Layer.provide(SubscriptionManagerLive, transport) {
+      const subs = try SubscriptionManager
+      const heads: string[] = []
+      const logs: string[] = []
+      const listener = fork Stream.runForEach(subs.notifications, effect (event) => {
+        if (event._tag === "NewHead") heads.push(event.block.number)
+        if (event._tag === "Log") logs.push(event.log.blockNumber)
+      })
+      try TestClock.adjust(0)
+      const head = try subs.subscribeNewHeads("50 millis")
+      const log = try subs.subscribeLogs({}, "50 millis")
+      height = "0x2"
+      try TestClock.adjust("50 millis")
+      try subs.unsubscribe(head)
+      try subs.unsubscribe(log)
+      try Fiber.interrupt(listener)
+      try Effect.try(() => {
+        assert.deepStrictEqual(heads, ["0x1", "0x2"])
+        assert.deepStrictEqual(logs, ["0x1"])
+      })
+    }
+  })
+})

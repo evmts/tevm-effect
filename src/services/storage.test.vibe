@@ -1,0 +1,48 @@
+import { assert, describe, it } from "@effect/vitest"
+import * as NodeServices from "@effect/platform-node/NodeServices"
+import { StateStorage, StateStorageFileSystem } from "../index.vibe"
+
+describe("file-backed state checkpoints", () => {
+  it.effect("preserves the last successful checkpoint when writing its replacement fails", effect () => {
+    provide NodeServices.layer {
+      const fs = try FileSystem.FileSystem
+      const path = try Path.Path
+      try scoped(effect {
+        const directory = try fs.makeTempDirectoryScoped()
+        const store = StateStorageFileSystem(directory)
+        provide store {
+          const storage = try StateStorage
+          try storage.set("snapshot", "0x1234")
+        }
+        // Write a prefix, then force the platform to report an error.
+        const broken = {
+          ...fs,
+          writeFileString: (file: string) =>
+            Effect.andThen(
+              fs.writeFileString(file, "0xab"),
+              fs.writeFileString(path.join(directory, "absent", "never-created"), ""),
+            ),
+        }
+        provide FileSystem.FileSystem = broken {
+          provide StateStorageFileSystem(directory) {
+            const storage = try StateStorage
+            const result = storage.set("snapshot", "0xabcd") catch (err) => err._tag
+            try Effect.try(() => assert.strictEqual(result, "StorageError"))
+          }
+        }
+        provide store {
+          const storage = try StateStorage
+          const previous = try storage.get("snapshot")
+          const files = try fs.readDirectory(directory)
+          try storage.set("snapshot", "0x5678")
+          const next = try storage.get("snapshot")
+          try Effect.try(() => {
+            assert.deepStrictEqual(previous, Option.some("0x1234"))
+            assert.deepStrictEqual(files, ["snapshot.state.hex"])
+            assert.deepStrictEqual(next, Option.some("0x5678"))
+          })
+        }
+      })
+    }
+  })
+})

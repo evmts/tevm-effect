@@ -61,10 +61,11 @@ export const SubscriptionManagerLive = Layer.effect(
 
     function start(id: QuantityHex, runner: void!(TransportError | CodecError)) {
       return Effect.uninterruptible(effect {
-        // Register before polling: even an immediate failure must retire a visible ID.
+        // Start the first head read before returning the ID. A slow RPC must remain cancellable.
+        // Even a synchronous failure must wait for registration before retiring the ID.
         const ready = try Deferred.make<void>()
-        const work = Effect.andThen(Deferred.await(ready), runner)
-        const fiber = try Effect.forkIn(Effect.ensuring(work, take(id)), scope)
+        const retire = Effect.andThen(Deferred.await(ready), take(id))
+        const fiber = try Effect.forkIn(Effect.ensuring(runner, retire), scope, { startImmediately: true })
         try Ref.update(active, (current) => new Map(current).set(id, fiber))
         try Deferred.succeed(ready, undefined)
       })

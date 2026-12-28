@@ -122,10 +122,14 @@ export function StateStorageFileSystem(directory: string) {
         effect set(key: string, stateBlob: Hex) {
           const safeKey = try validateStorageKey(key)
           const filePath = path.join(directory, `${safeKey}.state.hex`)
-          try Effect.mapError(
-            fs.writeFileString(filePath, stateBlob),
-            mapStorageError("set", `Failed to write state "${key}"`, key),
-          )
+          // Keep the previous checkpoint readable until its complete replacement can be renamed.
+          const write = scoped(effect {
+            const temp = try fs.makeTempDirectoryScoped({ directory, prefix: ".checkpoint-" })
+            const staged = path.join(temp, "state.hex")
+            try fs.writeFileString(staged, stateBlob)
+            try fs.rename(staged, filePath)
+          })
+          try Effect.mapError(write, mapStorageError("set", `Failed to write state "${key}"`, key))
         },
         effect remove(key: string) {
           const safeKey = try validateStorageKey(key)

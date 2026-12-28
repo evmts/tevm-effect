@@ -233,6 +233,8 @@ precedence. Without either override, block and log streams poll every 100 ms.
 - `accountBalanceStream` — reads the balance at each emitted block number and skips consecutive equal balances
 - `stateAccountStream` — stream over all accounts in `zevm_dumpState`
 - `Evm.events` & `SubscriptionManager.notifications` — live `PubSub`-backed streams.
+  Subscriptions start the first head read before returning the ID. If the provider
+  is slow, callers can still cancel while that first request is in flight.
   A failed poll ends only the affected subscription. Its ID disappears from `activeIds()`
   and `unsubscribe` then returns false. Subscribe again to resume watching with a fresh ID.
 
@@ -243,6 +245,8 @@ a nonmatching signature.
 
 ## Scoped Mutations, Contracts & Typed Errors
 
+- **File checkpoints** use a temporary directory under the storage root. `StateStorageFileSystem`
+  renames a complete replacement into place so a failed write preserves the prior checkpoint.
 - **`withSnapshot(effect)`**: Attempts rollback on success, failure or interruption. If rollback fails after success, the caller receives a `TransportError`. If the body failed, its original error takes precedence.
 - **`withImpersonation(address, effect)`** & **`SignerImpersonated(address)`**: Overlapping scopes for one address on the same `Transport` share impersonation until the last scope exits.
 - **Numeric quantities** in account mutations and `getBlockByNumber` must be non-negative bigints or safe integers. Invalid numbers fail locally with `TransportError` code `-32602`.
