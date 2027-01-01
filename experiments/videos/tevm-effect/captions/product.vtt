@@ -1,0 +1,81 @@
+WEBVTT
+
+1
+00:00:00.000 --> 00:00:04.917
+We will run a tiny contract on an Ethereum node inside one Node.js process.
+
+2
+00:00:04.917 --> 00:00:09.000
+There is no network and no key. The contract only returns 42.
+
+3
+00:00:09.000 --> 00:00:13.208
+Install tevm-effect and the exact Effect version it depends on.
+
+4
+00:00:13.208 --> 00:00:17.958
+Add the native engine and the ABI codec, and check your Node.js version.
+
+5
+00:00:17.958 --> 00:00:22.042
+The input is an address and ten bytes of code that return 42.
+
+6
+00:00:22.042 --> 00:00:26.708
+The engine Layer joins local chain settings to the native ZEVM backend.
+
+7
+00:00:26.708 --> 00:00:30.458
+A predeploy Layer puts our contract on the chain first.
+
+8
+00:00:30.458 --> 00:00:34.292
+The full stack gives the program a transport and a codec.
+
+9
+00:00:34.292 --> 00:00:38.083
+First, bind the contract to its ABI and read the answer.
+
+10
+00:00:38.083 --> 00:00:41.458
+Next, set a balance to 5 wei inside withSnapshot.
+
+11
+00:00:41.458 --> 00:00:45.208
+When that block ends, the balance should be zero again.
+
+12
+00:00:45.208 --> 00:00:48.708
+Finally, mine two blocks and read the block number.
+
+13
+00:00:48.708 --> 00:00:52.042
+Run the file with Node. The contract answers 42.
+
+14
+00:00:52.042 --> 00:00:55.958
+Four more lines follow, and the process exits with code 0.
+
+15
+00:00:55.958 --> 00:00:59.333
+42 means the engine really executed the bytecode.
+
+16
+00:00:59.333 --> 00:01:02.875
+5 then 0 means the write landed and was rolled back.
+
+17
+00:01:02.875 --> 00:01:07.958
+Reverting to a made-up snapshot ID must fail, and it fails with a typed error.
+
+18
+00:01:07.958 --> 00:01:11.792
+Keep the native backend when a contract's result matters.
+
+19
+00:01:11.792 --> 00:01:16.458
+The in-memory one does not run bytecode. It hands back the stored code.
+
+20
+00:01:16.458 --> 00:01:20.833
+Install, compose, run, then compare all five lines with the table.

@@ -1,0 +1,119 @@
+{
+  "repository": "https://github.com/evmts/tevm-effect",
+  "commit": "9c1616e51e286a615b09015ea37233a607a6da69",
+  "license": "MIT",
+  "excerpts": {
+    "read": {
+      "path": "src/actions/contract.vibe",
+      "start": 62,
+      "lines": [
+        "const codec = try AbiCodec",
+        "const data = try codec.encodeFunctionData(params.abi, params.functionName, params.args)",
+        "const res = try tevmCall({",
+        "  to: params.address,",
+        "  from: params.from,",
+        "  value: params.value,",
+        "  gas: params.gas,",
+        "  data,",
+        "  blockTag: params.blockTag,",
+        "  stateOverride: params.stateOverride,",
+        "})",
+        "return (try codec.decodeFunctionResult(params.abi, params.functionName, res.rawData)) as T"
+      ]
+    },
+    "lock": {
+      "path": "src/services/evm.vibe",
+      "start": 92,
+      "lines": [
+        "effect function rawDispatch(rawJson: string): (string | null)!(NodeClosedError | ZevmBindingError) {",
+        "  return try lock.withPermits(1)(",
+        "    effect {",
+        "      const isClosed = try Ref.get(closedRef)",
+        "      if (isClosed) throw new NodeClosedError({ operation: \"rpc\" })",
+        "      return try handle.rpc(rawJson)",
+        "    },",
+        "  )",
+        "}"
+      ]
+    },
+    "response": {
+      "path": "src/services/evm.vibe",
+      "start": 124,
+      "lines": [
+        "const decoded = (try parseJson(rawResponse)) as JsonRpcEnvelope<T>",
+        "if (decoded !== null && typeof decoded === \"object\" && \"error\" in decoded) {",
+        "  const rpcErr = classifyRpcError(method, decoded.error)",
+        "  try PubSub.publish(eventBus, EngineEvent.RpcFailure({ method, error: rpcErr }))",
+        "  throw rpcErr",
+        "}",
+        "",
+        "const result = decoded.result",
+        "try PubSub.publish(eventBus, EngineEvent.Response({ method, result }))",
+        "return result"
+      ]
+    },
+    "native": {
+      "path": "src/platform/node.vibe",
+      "start": 105,
+      "lines": [
+        "const rawNode = try acquireRelease(",
+        "  Effect.try({",
+        "    try: () => createNativeNodeWithFallback(mod, nativeConfig, hasFullClientConfig),",
+        "    catch: (cause) =>",
+        "      new ZevmBindingError({",
+        "        reason: cause instanceof Error ? cause.message : \"Failed to create ZEVM NativeNode\",",
+        "        cause,",
+        "      }),",
+        "  }),",
+        "  (node) =>",
+        "    Effect.sync(() => {",
+        "      closeOnce(node)",
+        "    }),",
+        ")"
+      ]
+    },
+    "rpc": {
+      "path": "src/platform/node.vibe",
+      "start": 121,
+      "lines": [
+        "effect rpc(rawJson: string) {",
+        "  return try Effect.try({",
+        "    try: () => rawNode.rpc(rawJson),",
+        "    catch: (cause) =>",
+        "      new ZevmBindingError({",
+        "        reason: cause instanceof Error ? cause.message : \"ZEVM NativeNode.rpc threw\",",
+        "        cause,",
+        "      }),",
+        "  })",
+        "},"
+      ]
+    },
+    "finalizer": {
+      "path": "src/services/evm.vibe",
+      "start": 81,
+      "lines": [
+        "try Effect.addFinalizer(() =>",
+        "  effect {",
+        "    const alreadyClosed = try Ref.getAndSet(closedRef, true)",
+        "    if (!alreadyClosed) {",
+        "      try PubSub.publish(eventBus, EngineEvent.Closed())",
+        "      try PubSub.shutdown(eventBus)",
+        "      try handle.close()",
+        "    }",
+        "  }",
+        ")"
+      ]
+    },
+    "close": {
+      "path": "src/platform/close.ts",
+      "start": 4,
+      "lines": [
+        "export function closeOnce(handle: { close(): void }): void {",
+        "  if (closedHandles.has(handle)) return",
+        "  closedHandles.add(handle)",
+        "  handle.close()",
+        "}"
+      ]
+    }
+  }
+}

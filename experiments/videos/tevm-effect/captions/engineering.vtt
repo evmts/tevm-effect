@@ -1,0 +1,81 @@
+WEBVTT
+
+1
+00:00:00.000 --> 00:00:05.333
+One line asks a contract for its answer. We follow that request through six stops.
+
+2
+00:00:05.333 --> 00:00:09.792
+To see it, we wrapped the backend service and recorded the traffic.
+
+3
+00:00:09.792 --> 00:00:14.125
+readContract asks the injected codec to encode the function name.
+
+4
+00:00:14.125 --> 00:00:19.042
+tevmCall wraps those bytes in an eth_call. The last line decodes the reply.
+
+5
+00:00:19.042 --> 00:00:23.875
+This is the recorded request: a contract address and a four-byte selector.
+
+6
+00:00:23.875 --> 00:00:27.792
+The reply is one 32-byte word. It ends in 2a, which is 42.
+
+7
+00:00:27.792 --> 00:00:31.625
+Evm guards the engine handle with a one-permit semaphore.
+
+8
+00:00:31.625 --> 00:00:36.292
+Inside the lock, a closed node is rejected. Otherwise the JSON goes on.
+
+9
+00:00:36.292 --> 00:00:40.375
+Sent straight to a slowed backend, eight requests overlapped.
+
+10
+00:00:40.375 --> 00:00:43.875
+Sent through Evm, no more than one was ever inside.
+
+11
+00:00:43.875 --> 00:00:49.208
+The Node adapter calls the native addon, and wraps any exception in a typed error.
+
+12
+00:00:49.208 --> 00:00:53.250
+ZEVM runs our ten bytes: store 42 in memory, then return it.
+
+13
+00:00:53.250 --> 00:00:57.000
+Evm classifies an error reply, publishes it and throws.
+
+14
+00:00:57.000 --> 00:01:01.208
+A result travels back up, and the codec turns the word into 42.
+
+15
+00:01:01.208 --> 00:01:04.875
+Here the native call took a median of 16 microseconds.
+
+16
+00:01:04.875 --> 00:01:08.250
+Through Evm it took 24, and through Transport 26.
+
+17
+00:01:08.250 --> 00:01:13.000
+The whole read, with ABI work, took 46. Expect other machines to differ.
+
+18
+00:01:13.000 --> 00:01:17.917
+When the Scope ends, a finalizer marks the engine closed, then releases it.
+
+19
+00:01:17.917 --> 00:01:22.833
+closeOnce guards the native handle. Our wrapper saw exactly one close call.
+
+20
+00:01:22.833 --> 00:01:27.208
+Replaceable services, one lock, typed failures and scoped cleanup.

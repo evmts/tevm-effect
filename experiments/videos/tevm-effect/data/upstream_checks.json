@@ -1,0 +1,18 @@
+{
+  "commit": "9c1616e51e286a615b09015ea37233a607a6da69",
+  "date": "2026-12-25",
+  "environment": "Linux x64 sandbox, Node v22.24.0, pnpm 10.28.0, frozen lockfile, --ignore-scripts",
+  "source": "Run at commit 9c1616e, 25 December 2026, Linux x64, Node v22.24.0",
+  "cues": [
+    "We built this commit and ran its tests: 83 passed, one was skipped.",
+    "4,096 state steps matched a model. The Lean and SMT proofs were not run."
+  ],
+  "rows": [
+    { "check": "Build", "command": "pnpm run build", "result": "passed", "ok": true },
+    { "check": "Test suite", "command": "pnpm test", "result": "83 passed, 1 skipped (sibling checkout needed)", "ok": true },
+    { "check": "Agent skill tests", "command": "pnpm run test:skill", "result": "11 passed", "ok": true },
+    { "check": "State transitions against a model", "command": "node verify/state.mjs", "result": "4,096 matched", "ok": true },
+    { "check": "Safety audit and package exports", "command": "python3 scripts/check-safety-audit.py; node scripts/check-package-exports.mjs", "result": "passed", "ok": true },
+    { "check": "Lean and SMT proofs, full fuzzing", "command": "pnpm run formal; verify/smt/run_smt_suite.py; pnpm run test:fuzz", "result": "not run", "ok": false }
+  ]
+}

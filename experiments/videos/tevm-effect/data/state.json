@@ -1,0 +1,239 @@
+{
+  "retrieved": "2026-12-25T05:49:40+00:00",
+  "source": "https://registry.npmjs.org",
+  "distTags": {
+    "next": "1.0.0-next.9",
+    "rc": "1.0.0-rc.151",
+    "latest": "2.0.1"
+  },
+  "releases": [
+    {
+      "version": "1.0.0-next.9",
+      "date": "2023-12-06",
+      "unpackedBytes": 118135
+    },
+    {
+      "version": "1.0.0-next.21",
+      "date": "2024-01-07",
+      "unpackedBytes": 57465
+    },
+    {
+      "version": "1.0.0-next.23",
+      "date": "2024-01-22",
+      "unpackedBytes": 60296
+    },
+    {
+      "version": "1.0.0-next.28",
+      "date": "2024-02-09",
+      "unpackedBytes": 60296
+    },
+    {
+      "version": "1.0.0-next.40",
+      "date": "2024-02-20",
+      "unpackedBytes": 60296
+    },
+    {
+      "version": "1.1.0-next.47",
+      "date": "2024-05-13",
+      "unpackedBytes": 59542
+    },
+    {
+      "version": "1.1.0-next.52",
+      "date": "2024-05-16",
+      "unpackedBytes": 59542
+    },
+    {
+      "version": "1.1.0-next.60",
+      "date": "2024-05-24",
+      "unpackedBytes": 59542
+    },
+    {
+      "version": "1.1.0-next.69",
+      "date": "2024-06-04",
+      "unpackedBytes": 59542
+    },
+    {
+      "version": "1.1.0-next.72",
+      "date": "2024-06-09",
+      "unpackedBytes": 59542
+    },
+    {
+      "version": "1.1.0-next.74",
+      "date": "2024-06-12",
+      "unpackedBytes": 59542
+    },
+    {
+      "version": "1.1.0-next.77",
+      "date": "2024-06-14",
+      "unpackedBytes": 59544
+    },
+    {
+      "version": "2.0.0-next.79",
+      "date": "2024-06-18",
+      "unpackedBytes": 59545
+    },
+    {
+      "version": "2.0.0-next.80",
+      "date": "2024-06-19",
+      "unpackedBytes": 59545
+    },
+    {
+      "version": "2.0.0-next.86",
+      "date": "2024-06-26",
+      "unpackedBytes": 59371
+    },
+    {
+      "version": "1.0.0-next.86",
+      "date": "2024-07-02",
+      "unpackedBytes": 59371
+    },
+    {
+      "version": "1.1.0-next.96",
+      "date": "2024-07-10",
+      "unpackedBytes": 59394
+    },
+    {
+      "version": "0.0.0-next.96",
+      "date": "2024-08-27",
+      "unpackedBytes": 61637
+    },
+    {
+      "version": "1.0.0-next.109",
+      "date": "2024-09-01",
+      "unpackedBytes": 61639
+    },
+    {
+      "version": "1.0.0-next.117",
+      "date": "2024-09-23",
+      "unpackedBytes": 61641
+    },
+    {
+      "version": "1.0.0-next.118",
+      "date": "2024-09-27",
+      "unpackedBytes": 61514
+    },
+    {
+      "version": "1.0.0-next.128",
+      "date": "2025-03-08",
+      "unpackedBytes": 60735
+    },
+    {
+      "version": "1.0.0-next.131",
+      "date": "2025-03-12",
+      "unpackedBytes": 60735
+    },
+    {
+      "version": "1.0.0-next.142",
+      "date": "2025-04-20",
+      "unpackedBytes": 63798
+    },
+    {
+      "version": "1.0.0-next.146",
+      "date": "2025-05-28",
+      "unpackedBytes": 63784
+    },
+    {
+      "version": "1.0.0-next.148",
+      "date": "2025-10-04",
+      "unpackedBytes": 63821
+    },
+    {
+      "version": "1.0.0-rc.151",
+      "date": "2026-05-22",
+      "unpackedBytes": 63997
+    },
+    {
+      "version": "2.0.0",
+      "date": "2026-12-11",
+      "unpackedBytes": 1882261
+    },
+    {
+      "version": "2.0.1",
+      "date": "2026-12-18",
+      "unpackedBytes": 1901928
+    }
+  ],
+  "downloads": [
+    {
+      "name": "@tevm/effect",
+      "version": "2.0.1",
+      "published": "2026-12-18",
+      "weekly": 1644,
+      "monthly": 18435,
+      "dependents": 1,
+      "indexed": "2026-12-18T21:33:48.634Z"
+    },
+    {
+      "name": "tevm",
+      "version": "1.0.0-next.149",
+      "published": "2025-10-06",
+      "weekly": 775,
+      "monthly": 14668,
+      "dependents": 7,
+      "indexed": "2026-12-23T21:11:09.548Z"
+    },
+    {
+      "name": "@evm-effect/evm",
+      "version": "0.2.4",
+      "published": "2026-05-28",
+      "weekly": 112,
+      "monthly": 474,
+      "dependents": 0,
+      "indexed": "2026-12-24T03:46:12.469Z"
+    },
+    {
+      "name": "@ethereumjs/vm",
+      "version": "10.2.0",
+      "published": "2026-12-17",
+      "weekly": 55830,
+      "monthly": 237426,
+      "dependents": 82,
+      "indexed": "2026-12-24T11:06:18.891Z"
+    },
+    {
+      "name": "ganache",
+      "version": "7.9.2",
+      "published": "2023-12-21",
+      "weekly": 141574,
+      "monthly": 654060,
+      "dependents": 84,
+      "indexed": "2026-12-24T11:02:39.278Z"
+    },
+    {
+      "name": "hardhat",
+      "version": "3.25.0",
+      "published": "2026-12-09",
+      "weekly": 485008,
+      "monthly": 2233956,
+      "dependents": 641,
+      "indexed": "2026-12-24T11:01:59.637Z"
+    },
+    {
+      "name": "@foundry-rs/anvil",
+      "version": "1.7.1",
+      "published": "2026-05-08",
+      "weekly": 15814,
+      "monthly": 75071,
+      "dependents": 1,
+      "indexed": "2026-12-24T11:02:06.444Z"
+    },
+    {
+      "name": "@viem/anvil",
+      "version": "0.0.10",
+      "published": "2024-04-30",
+      "weekly": 99296,
+      "monthly": 531029,
+      "dependents": 33,
+      "indexed": "2026-12-24T11:11:26.595Z"
+    },
+    {
+      "name": "@evmts/zevm",
+      "version": "0.2.0",
+      "published": "2026-12-06",
+      "weekly": 838,
+      "monthly": 4751,
+      "dependents": 0,
+      "indexed": "2026-12-20T05:31:07.491Z"
+    }
+  ]
+}

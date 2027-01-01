@@ -1,0 +1,15 @@
+{
+  "name": "tevm-effect-video-example",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "start": "node answer.mjs",
+    "trace": "node trace.mjs"
+  },
+  "dependencies": {
+    "@evmts/zevm": "0.2.0",
+    "@tevm/effect": "2.0.1",
+    "@tevm/voltaire": "0.7.0",
+    "effect": "4.2.1"
+  }
+}

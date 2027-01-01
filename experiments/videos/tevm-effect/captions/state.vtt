@@ -1,0 +1,81 @@
+WEBVTT
+
+1
+00:00:00.000 --> 00:00:04.542
+tevm-effect is an Ethereum execution node built from Effect services.
+
+2
+00:00:04.542 --> 00:00:07.708
+This is its public state on 25 December 2026.
+
+3
+00:00:07.708 --> 00:00:12.500
+npm lists 29 versions since December 2023. Most were around 60 kilobytes.
+
+4
+00:00:12.500 --> 00:00:16.458
+Version 2.0.0 arrived on 11 December 2026 at 1.9 megabytes.
+
+5
+00:00:16.458 --> 00:00:20.500
+That jump shows a larger scope. It says nothing about users.
+
+6
+00:00:20.500 --> 00:00:24.542
+npm reports 1,644 downloads in a week and 18,435 in a month.
+
+7
+00:00:24.542 --> 00:00:29.583
+Those counts date from the day 2.0.1 shipped, so they cannot show its uptake.
+
+8
+00:00:29.583 --> 00:00:33.083
+The last week made up only 9 percent of that month.
+
+9
+00:00:33.083 --> 00:00:37.417
+CI and mirrors are included. One npm package depends on this one.
+
+10
+00:00:37.417 --> 00:00:42.250
+User counts are not published. GitHub statistics were not available to us.
+
+11
+00:00:42.250 --> 00:00:47.083
+Nor were download trends. We did not verify the two named downstream apps.
+
+12
+00:00:47.083 --> 00:00:51.583
+The README covers local development chains and tests that roll back.
+
+13
+00:00:51.583 --> 00:00:56.625
+It also covers fork replay and engine-free unit tests. Actual use is unknown.
+
+14
+00:00:56.625 --> 00:01:01.417
+Established local EVM tools see about 16,000 to 485,000 weekly downloads.
+
+15
+00:01:01.417 --> 00:01:06.083
+tevm-effect sits near its sibling tevm, above another Effect-based EVM.
+
+16
+00:01:06.083 --> 00:01:10.917
+Scopes differ, and Anvil also ships outside npm. Read this as rough scale.
+
+17
+00:01:10.917 --> 00:01:15.375
+We built this commit and ran its tests: 83 passed, one was skipped.
+
+18
+00:01:15.375 --> 00:01:20.125
+4,096 state steps matched a model. The Lean and SMT proofs were not run.
+
+19
+00:01:20.125 --> 00:01:24.583
+The project is shipping again, with two stable releases this month.
+
+20
+00:01:24.583 --> 00:01:29.375
+Adoption of version 2 is still unproven, in a field of much larger tools.

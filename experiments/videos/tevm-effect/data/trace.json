@@ -1,0 +1,63 @@
+{
+  "recordedAt": "2026-12-25T06:01:14.066Z",
+  "node": "v22.24.0",
+  "platform": "linux-x64",
+  "cpu": "Intel(R) Xeon(R) Processor @ 2.10GHz",
+  "config": {
+    "chainId": 31337,
+    "hardfork": "osaka"
+  },
+  "startup": [
+    {
+      "request": "{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"zevm_setAutomine\",\"params\":[true]}",
+      "response": "{\"jsonrpc\":\"2.0\",\"id\":1,\"result\":true}"
+    },
+    {
+      "request": "{\"jsonrpc\":\"2.0\",\"id\":2,\"method\":\"zevm_setCode\",\"params\":[\"0x0000000000000000000000000000000000004242\",\"0x602a60005260206000f3\"]}",
+      "response": "{\"jsonrpc\":\"2.0\",\"id\":2,\"result\":true}"
+    }
+  ],
+  "read": {
+    "value": "42",
+    "wire": [
+      {
+        "request": "{\"jsonrpc\":\"2.0\",\"id\":3,\"method\":\"eth_call\",\"params\":[{\"to\":\"0x0000000000000000000000000000000000004242\",\"data\":\"0x85bb7d69\"},\"latest\"]}",
+        "response": "{\"jsonrpc\":\"2.0\",\"id\":3,\"result\":\"0x000000000000000000000000000000000000000000000000000000000000002a\"}"
+      }
+    ]
+  },
+  "closeCallsAfterScope": 1,
+  "lock": {
+    "concurrentRequests": 8,
+    "simulatedDelayMs": 5,
+    "peakInFlight": 1,
+    "peakWithoutLock": 8
+  },
+  "timing": {
+    "unit": "microseconds",
+    "samples": 2000,
+    "warmup": 1000,
+    "boundaries": {
+      "node.rpc": {
+        "p25": 16.07,
+        "p50": 16.38,
+        "p75": 16.99
+      },
+      "Evm.request": {
+        "p25": 23.53,
+        "p50": 24.37,
+        "p75": 26.5
+      },
+      "Transport.request": {
+        "p25": 24.82,
+        "p50": 25.79,
+        "p75": 28.3
+      },
+      "contract.read": {
+        "p25": 43.35,
+        "p50": 46.23,
+        "p75": 54.56
+      }
+    }
+  }
+}
