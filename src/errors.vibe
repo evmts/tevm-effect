@@ -184,7 +184,9 @@ export function classifyRpcError(method: string, payload: RawJsonRpcError): RpcE
     return new MalformedUpstreamProofError({ method, message })
   }
   const lowerMessage = message.toLowerCase()
-  if (code === 3 || lowerMessage.includes("revert")) {
+  // Snapshot diagnostics often name the operation itself. Only code 3 signals an execution revert here.
+  const snapshot = method === "zevm_revert" || method === "anvil_revert" || method === "evm_revert"
+  if (code === 3 || (!snapshot && lowerMessage.includes("revert"))) {
     return new ExecutionRevertedError({
       code,
       method,

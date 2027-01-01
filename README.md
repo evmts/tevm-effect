@@ -163,6 +163,9 @@ and its trace propagation because URLs and headers can contain credentials.
 HTTP failures expose fixed messages and retain the status code when available. The HTTP
 router maps failed transport Effects to `Internal error` with a numeric code (default
 `-32603`). Valid JSON-RPC replies still carry peer-supplied messages and revert data.
+For `zevm_revert`, `anvil_revert` and `evm_revert`, the word “revert” in a snapshot
+diagnostic does not imply execution failure. Code 3 still maps to `ExecutionRevertedError`.
+An unrecognized snapshot error retains its original code and data in `JsonRpcInternalError`.
 Treat them as sensitive.
 
 ## ZEVM Full-Client (`flat_lsm`) Storage Options

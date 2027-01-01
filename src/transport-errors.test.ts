@@ -24,6 +24,22 @@ describe("RPC error precedence", () => {
     expect(wrapped.cause).toBe(failure)
   })
 
+  it.each(["zevm_revert", "anvil_revert", "evm_revert"])("keeps snapshot diagnostics for %s", (method) => {
+    const message = "Cannot revert to an unknown snapshot"
+    const data = { snapshotId: "0x2" }
+    const failure = classifyRpcError(method, { code: -32000, message, data })
+    expect(failure).toMatchObject({ _tag: "JsonRpcInternalError", method, code: -32000, message, data })
+    const wrapped = toTransportError("memory", "batch", failure)
+    expect(wrapped).toMatchObject({ method, code: -32000, message })
+    expect(wrapped.data).toBe(data)
+    expect(wrapped.cause).toBe(failure)
+  })
+
+  it("honors explicit execution revert code 3 even for a snapshot method", () => {
+    const failure = classifyRpcError("zevm_revert", { code: 3, message: "failed", data: "0xdead" })
+    expect(failure).toMatchObject({ _tag: "ExecutionRevertedError", code: 3, data: "0xdead" })
+  })
+
   it("defaults to code 3 for a manually constructed revert without a wire code", () => {
     const failure = new ExecutionRevertedError({ method: "eth_call", message: "failed" })
     expect(toTransportError("memory", undefined, failure).code).toBe(3)
